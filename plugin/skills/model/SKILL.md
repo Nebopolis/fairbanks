@@ -47,11 +47,32 @@ Leave reading the code to somebody else. The `fairbanks:expert` agent reads it f
 
 It answers with the lines that decide the guess and with every place in the code that changes the same thing. Go through that list each time. Each place is a move of the model. Where the model has none, add it, and ask what breaks. A place you leave out needs a reason you can say.
 
+Tie what you state to what it is about as soon as an answer settles it: `fairbanks design tie design NODE code/NAME/FILE ITEM`, with the file and the item from the answer. A name such as `f1` tells a reader nothing, so the tie is how they find the code. A machine, effect, function or record that speaks of the code and has no tie is still a guess.
+
 You can open a few short pieces yourself. Beyond that the code stays closed to you while you have the model, or until the person you work for says something new. When you catch yourself working something out in your head, stop, and have the model work it out. A model written after you have understood everything is only a report.
 
 ## Start from the design
 
-The repository's `design/` holds what is known of the system: what its parts do and what somebody counts on, under real names, tied to the code and checked with each change. The model is scratch work beside it. It gets a folder of its own outside the repository and goes once the design has what it taught: `DIR=$(mktemp -d)`, with the model in `DIR/design/` and the line `# fair 1.0` in `DIR/design/project.fair`. Check it with `fairbanks check -C DIR design`.
+The repository's `design/` holds what is known of the system: what its parts do and what somebody counts on, under real names, tied to the code and checked with each change. The model is scratch work beside it. It gets a folder of its own outside the repository and goes once the design has what it taught.
+
+Give it each codebase that it speaks of as a submodule. That records the address and the commit, so whoever opens the model finds the code that you read:
+
+```
+DIR=$(mktemp -d); cd "$DIR"; git init -q -b think; echo '/.fairbanks' > .gitignore
+git submodule add --reference STORE ADDRESS code/NAME
+```
+
+Both come from where the repository already lies on this machine, `CHECKOUT`. `ADDRESS` is what `git remote get-url origin` says there, and `STORE` is what `git rev-parse --path-format=absolute --git-common-dir` says, which saves the download. For a commit that only the checkout has, run `git fetch CHECKOUT HEAD` in `code/NAME`, then `git checkout FETCH_HEAD`.
+
+The model has deliverables of its own, in `DIR/design/project.fair`:
+
+```
+# fair 1.0
+via deliver.design { path = "..", about = "Readers complain that their book is gone. The model shows why, and what the desk has to be told." }
+via deliver.code { path = "../code/NAME", ties_only = true }
+```
+
+`deliver.design` is the model itself, which a host can question. `ties_only` lets you tie to the code, and lets nobody write there. Every code deliverable of a model has it. Add a `deliver.page` when somebody wants to read the model as prose. Check the model with `fairbanks check -C DIR design`.
 
 1. **Read what the design says of your question**, before any code. `fairbanks design code_ties design FILE` names the nodes of a file.
 2. **Look for the promise.** Write down what the one who was let down counted on, and look for a rule of the design that says it.
@@ -61,6 +82,15 @@ The repository's `design/` holds what is known of the system: what its parts do 
 4. **Keep its rules.** Each one that speaks of your parts is a rule of your model too, in the model's own terms. An earlier trouble taught it. When your change breaks one, your change lets down somebody else: find one that keeps both. Drop a rule only when nobody counts on it any more, and never because it is in the way.
 
 With no design in the repository, start from the question alone.
+
+### Over several codebases
+
+A fault or a plan often lies between two codebases: one sends what the other does not expect. Put both into one model:
+
+- Each codebase is a folder of the model, `design/NAME/NAME.fair`, with its parts and its own line `via deliver.code { path = "../code/NAME", ties_only = true }`. A file takes one such line, so `project.fair` then has none.
+- What passes between them is in a folder that imports both. Each side knows only what reached it.
+- Each codebase has a `fairbanks:expert` of its own, which gets the path of its checkout.
+- A promise that one side makes and the other counts on is one rule of the model. In the end the design of each codebase gets its half: the one that makes it as a rule, the one that counts on it as the contract of a function the outside gives, with `via fact` and the other side's rule as its source.
 
 ## Build it
 
@@ -151,15 +181,7 @@ The model you settle the change with is seldom the one you had questioned first.
 
 A fairbanks host has workers of its own question a design, change it for what they find, and question it again. Any agent can start one, and the agent that starts it takes it to its end: nobody has to be asked first or be there. Use it for a design that is the result itself, such as that of something not built yet, where you have no `fairbanks:questioner`, or when somebody asks for it. The workers do not know what you think. They see the design, what you say it is for, and the files beside it.
 
-1. **Give it a repository.** A host works on commits, so the folder is a git repository, on a branch that is not its default one:
-
-   ```
-   cd DIR
-   git init -b think
-   echo '/.fairbanks' > .gitignore
-   ```
-
-   Put what says how things really are into `DIR/sources`, such as the code files that matter, a log or a page of notes. A worker sees nothing outside `DIR`.
+1. **Give it what the workers need to see.** The host works on `DIR`, the model's own folder from "Start from the design", and runs the deliverables of the model alone, so nothing it does reaches the code. A worker sees nothing outside `DIR`. Of a tied item it sees the file, the name and the signature, and not the text. Put what says how things really are into `DIR/sources`, such as the code files that matter, a log or a page of notes.
 2. **Say what it is for**, in `DIR/design/project.fair`:
 
    ```
@@ -168,6 +190,7 @@ A fairbanks host has workers of its own question a design, change it for what th
      path = "..",
      about = "A library keeps a book for a reader for three nights. Readers complain that their book is gone. The model shows why, and what the desk has to be told. How the desk works now is in sources/desk.py. Names such as x1 are opaque on purpose."
    }
+   via deliver.code { path = "../code/library", ties_only = true }
    ```
 
    Name whom it is for, what it leaves out on purpose, how large it may be, and the sources. The workers judge by this what matters and what the design can do without.
@@ -180,7 +203,7 @@ A fairbanks host has workers of its own question a design, change it for what th
 7. **Settle the choices it leaves.** A finding of kind `major` is a choice that the workers left to you, and a question of the host is for you too, with `answer`. Take the answer from what you were asked to do, the sources and what the one who was let down counts on. When two answers fit equally well, take the one that is easiest to change later. Write it into the design where the hole `?` is, and commit. The host then offers to close the finding, with `decide`, which takes your reason. Ask for `build_on` again when the answer changes much. Leave a choice open only when a person kept it for themselves, or when it cannot be undone once it is built.
 8. **End it** with `finish`. The commits stay on the branch. Say in your report what you chose and why, so that somebody who sees it differently can say so.
 
-A design in a repository that has code is questioned in the same way: put the `via deliver.design` line in the folder of the design that it is for. It may cover a folder that a `deliver.code` names too. What `build_on` changes there is carried to the code after it lands, so use a worktree on a branch of its own.
+Start no host on a repository for this, and none on a model that lies inside one: it takes the repository's own design and writes its code. That is how a settled design reaches the code, and no part of thinking. A design that a repository already has is questioned by the readers of "Rework a design that exists".
 
 What the host finds is no proof. Run the three checks above on what it leaves.
 
@@ -197,9 +220,14 @@ The next one who has a question here starts from the design, so what the model t
 3. **Correct what your change makes untrue.** The rules and moves of the design say what should hold from now on, also where the code does not do it yet.
 4. **Tie each node** to the code it is about with `fairbanks design tie`, where that code exists. Confirm by name each node that you compared with its code and that says what it does.
 5. **Check it** with `fairbanks check design`, and run `fairbanks design poke design --changed`: each line it lists needs a rule, or goes.
-6. **Remove the model**, and name in your report what the design says now that it did not say before.
+6. **Commit it** on a branch of its own. Your part ends here. The repository's own fairbanks host carries the design to the code, with the tests, and lands it: see the `work-subagents` skill. Each way to the trouble that the model found is a rule by now, so its test follows from the design. Where the design says `ties_only` of that code, no host writes it: your report then lists the plan, each move that changes with its lines, for whoever does.
+7. **Remove the model**, and name in your report what the design says now that it did not say before, and where the code does not do it yet. Keep a model that speaks of several codebases when others will ask it again: it moves into a library of the `reason` skill as it stands.
 
-A repository with no design gets one from this: a folder named after the subject, with only what you learned.
+A repository with no design gets one from this: a folder named after the subject, with only what you learned, and `ties_only` on its code until its owner wants a host to write there.
+
+### When the change is written
+
+A model holds the promises you thought of. A promise that is wrong, or that nobody wrote down, passes every check there is. When somebody asks you whether the written change is right, give the `fairbanks:breaker` agent the problem in the words of whoever reported it, and the diff. Say nothing of the model or of your reasons. Each finding that holds is something the model lacked, so it goes into the design in the same way.
 
 ## Rework a design that exists
 
@@ -410,7 +438,7 @@ via deliver.code { path = "..", ties_only = true }
 `path` is from `design/`. Once a node has its id, tie it with the command, which writes the row and records the item as it stands:
 
 ```
-fairbanks design tie design desk.fee_per_day jobs:src/fees.rs FEE_PER_DAY carries
+fairbanks design tie design desk.fee_per_day jobs:src/fees.rs FEE_PER_DAY --role carries
 fairbanks design ties design desk.fee_per_day         # a node's rows
 fairbanks design code_ties design jobs:src/fees.rs    # the nodes tied to a file
 fairbanks design untie design desk.fee_per_day jobs:src/fees.rs FEE_PER_DAY
@@ -418,7 +446,7 @@ fairbanks design stale design                         # nodes whose text or code
 fairbanks design confirm design desk.fee_per_day      # you looked, and it still holds
 ```
 
-The role is `carries`, `places` or `tests`. No check compares what the node does with the code. A machine is named by its component and its own name, as in `desk.desk.m1`.
+The role is `carries`, which it is without `--role`, `places` or `tests`. `jobs:` names a deliverable that a folder's own file declares. The path as it lies beside `design/`, such as `code/jobs/src/fees.rs`, works for every one. No check compares what the node does with the code. A machine is named by its component and its own name, as in `desk.desk.m1`.
 
 ### Machine with an effect
 
