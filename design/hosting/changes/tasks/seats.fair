@@ -25,6 +25,7 @@ enum SeatState = holding | idle
 pub opaque record Seat { pub tile: TileKey, model: Model?, state: SeatState, held: TaskId? } where (
   held ≠ none ⇔ state = SeatState.holding
 )
+  via met_by { answer = Seat { tile = tile_a, model = none, state = SeatState.idle, held = none } }
   pub op task(self) → TaskId? = self.held
 
 pub enum Room = background { cap: NonNeg } | here { cap: NonNeg }
@@ -55,18 +56,22 @@ pub opaque record Seats { seats: list[(SeatId, Seat)], next: SeatId } where (
     Assignment
   ] writes self
     rule schedule_seats_in_order_while_there_is_room must then (
-      Seated { seats = self', moves = result } = seat_each(self, needing, room, outside)
+      self' := seat_each(self, needing, room, outside).seats
+      ∧ result := seat_each(self, needing, room, outside).moves
     )
   pub op room_for_one(self, room: Room, outside: NonNeg) → RoomMade writes self
     rule room_for_one_is_none_beside_a_running_background_task must then (
-      Made { seats = self', room = result }
-      = (
-        match room
-        | Room.background { @cap } → Made {
-          seats = self,
-          room = match busy(self) = 0 ∧ outside < cap | true → RoomMade.open | false → RoomMade.full
-        }
-        | Room.here { @cap } → make_room(self, cap, outside, [])
+      match room
+      | Room.background { @cap } → (
+        self' := self
+        ∧ (
+          result
+          := (match busy(self) = 0 ∧ outside < cap | true → RoomMade.open | false → RoomMade.full)
+        )
+      )
+      | Room.here { @cap } → (
+        self' := make_room(self, cap, outside, []).seats
+        ∧ result := make_room(self, cap, outside, []).room
       )
     )
   pub op fits_one(self, room: Room, outside: NonNeg) → bool = (
@@ -76,35 +81,39 @@ pub opaque record Seats { seats: list[(SeatId, Seat)], next: SeatId } where (
   )
   pub op room_beside(self, room: Room, outside: NonNeg) → RoomMade writes self
     rule room_beside_counts_the_busy must then (
-      Made { seats = self', room = result }
-      = (
-        match room
-        | Room.background { @cap } → Made {
-          seats = self,
-          room = match busy(self) + outside < cap | true → RoomMade.open | false → RoomMade.full
-        }
-        | Room.here { @cap } → make_room(self, cap, outside, [])
+      match room
+      | Room.background { @cap } → (
+        self' := self
+        ∧ (
+          result
+          := (match busy(self) + outside < cap | true → RoomMade.open | false → RoomMade.full)
+        )
+      )
+      | Room.here { @cap } → (
+        self' := make_room(self, cap, outside, []).seats
+        ∧ result := make_room(self, cap, outside, []).room
       )
     )
   pub op inherit(self, tiles: list[PlanTile]) writes self
-    rule inherit_moves_a_seat_to_the_heir_of_its_tile must then self' = inherited(self, tiles)
+    rule inherit_moves_a_seat_to_the_heir_of_its_tile must then self' := inherited(self, tiles)
   pub op free_task(self, task: TaskId) → SeatId? writes self
     rule free_task_keeps_the_seat_idle must then (
-      result = self.of_task(task)
-      ∧ self' = restated(self, each s ∈ self.seats where s.1.task() = task · s.0)
+      result := self.of_task(task)
+      ∧ self' := restated(self, each s ∈ self.seats where s.1.task() = task · s.0)
     )
   pub op free_all(self) → list[SeatId] writes self
     rule free_all_keeps_every_seat_idle must then (
-      result = (each s ∈ self.seats where s.1.task() ≠ none · s.0) ∧ self' = restated(self, result)
+      result := (each s ∈ self.seats where s.1.task() ≠ none · s.0)
+      ∧ self' := restated(self, each s ∈ self.seats where s.1.task() ≠ none · s.0)
     )
   pub op close_all(self) → list[SeatId] writes self
     rule close_all_leaves_no_seat must then (
-      result = (each s ∈ self.seats · s.0) ∧ self' = without(self, result)
+      result := (each s ∈ self.seats · s.0) ∧ self' := without(self, each s ∈ self.seats · s.0)
     )
   pub op closed(self, seat: SeatId) → TaskId? writes self
     rule closed_gives_back_the_task must then (
-      result = first(each s ∈ self.seats where s.0 = seat ∧ s.1.task() ≠ none · s.1.task())
-      ∧ self' = without(self, [seat])
+      result := first(each s ∈ self.seats where s.0 = seat ∧ s.1.task() ≠ none · s.1.task())
+      ∧ self' := without(self, [seat])
     )
   pub op unplaced(self, tiles: list[PlanTile], settled: list[SettledTile], room: Room?) → list[
     SeatId
@@ -138,12 +147,12 @@ machine seat_life over Seat.state on seat_event initial holding
 
 effect take_up(need: Needing) writes tile, model, held
   rule r_take_up must then (
-    tile' = seat_of(need).tile ∧ model' = seat_of(need).model ∧ held' = seat_of(need).held
+    tile' := seat_of(need).tile ∧ model' := seat_of(need).model ∧ held' := seat_of(need).held
   )
 effect let_go writes held
-  rule r_let_go must then held' = none
+  rule r_let_go must then held' := none
 effect move_to(heir: TileKey) writes tile
-  rule r_move_to must then tile' = heir
+  rule r_move_to must then tile' := heir
 
 section which_seat_takes_a_task
 
