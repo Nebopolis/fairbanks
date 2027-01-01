@@ -52,16 +52,16 @@ After you commit another edit in the worktree, run the skill again to carry it.
 
 ## Answer what the driver brings back
 
-The driver decides nothing. It leaves `answer`, `decide`, `undo` and `finish` to your session, which asks you first. It returns with one of these statuses:
+The driver decides nothing. It leaves `answer`, `decide`, `undo` and `finish` to your session, which settles what comes up, gives its reason with each call, and reports what it chose. It asks you only for what cannot be undone, what leaves the checkout, and what you told it to leave to you. The driver returns with one of these statuses:
 
-| Status | When | What you do |
+| Status | When | What your session does |
 |---|---|---|
-| `OPEN_EVENTS` | A question or a decision waits. | Answer it, or pick one of the choices shown. The session then resumes the driver. |
-| `SETTLED` | The work has landed and nothing is left to run. | Read what landed, the check results and the count of open findings. |
-| `WAITING` | The host is at rest for another reason. | Clear the reason in the next table. |
-| `FALLBACK_MAIN_DISPATCH` | The driver cannot start subagents here. | Nothing. Your session runs the loop itself. |
+| `OPEN_EVENTS` | A question or a decision waits. | It answers, or picks one of the choices shown, and resumes the driver. |
+| `SETTLED` | The work has landed and nothing is left to run. | It reads what landed, the check results and the open findings, and finishes the job when nothing is left to change. |
+| `WAITING` | The host is at rest for another reason. | It clears the reason in the next table. |
+| `FALLBACK_MAIN_DISPATCH` | The driver cannot start subagents here. | It runs the loop itself. |
 
-An open event always brings the driver back with `OPEN_EVENTS`, whatever the job's standing. Without one, it returns `FALLBACK_MAIN_DISPATCH` if a slot needs a subagent and it cannot start one. Otherwise it keeps polling while a slot is open, a check runs, or the job is `checking`, `working` or `queued`. At `no_task_ready`, a change is under way and waits for something else, such as a verdict on a result. You have nothing to do, and an orchestrator of your own polls again. When none of these holds, a settled job makes it return `SETTLED`, and these standings make it return `WAITING`:
+An open event always brings the driver back with `OPEN_EVENTS`, whatever the job's standing. Without one, it returns `FALLBACK_MAIN_DISPATCH` if a slot needs a subagent and it cannot start one. Otherwise it keeps polling while a slot is open, a check runs, or the job is `checking`, `working` or `queued`. At `no_task_ready`, a change is under way and waits for something else, such as a verdict on a result. Your session has nothing to do, and an orchestrator of your own polls again. When none of these holds, a settled job makes it return `SETTLED`, and these standings make it return `WAITING`:
 
 | Standing | Meaning |
 |---|---|
@@ -72,7 +72,7 @@ An open event always brings the driver back with `OPEN_EVENTS`, whatever the job
 | `owing` | Major findings stand on parts the job added or changed. |
 | `finished` | The job has ended. |
 
-Ask the session to call `finish` when the job is done. A settled job keeps its host until then. For what each call takes and answers, see [Calls](api.md#calls). For how work reaches the settled state, see [How a change travels](architecture.md#how-a-change-travels).
+A settled job keeps its host until the session calls `finish`. Tell the session to leave the host running when you mean to commit more edits. For what each call takes and answers, see [Calls](api.md#calls). For how work reaches the settled state, see [How a change travels](architecture.md#how-a-change-travels).
 
 ## Serve a host to your orchestrator
 

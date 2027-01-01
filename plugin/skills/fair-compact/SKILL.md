@@ -59,7 +59,7 @@ Run `fairbanks design --help` for this build's ops (the MCP `design` tool expose
 ## Before You Start
 
 1. Read `LANGUAGE.md` in full before you write any `.fair` line, and inspect `examples/todo/design/` if you need a project template. Read a std module's source with `fairbanks design reference std.NAME` before you use it.
-2. Agree three things with the user: the scope, where the project goes, and what the result is (a model, a findings report, or both). If they have no preference, offer `design/` at the repository root, with a `project.fair` that declares the crate on the top folder, `via deliver.code { path = ".." }`.
+2. Settle three things from the task: the scope, where the project goes, and what the result is (a model, a findings report, or both). Ask only when the task leaves the scope open and somebody is there to answer. Without another wish, the project goes to `design/` at the repository root, with a `project.fair` that declares the crate on the top folder, `via deliver.code { path = ".." }`.
 
 ## Method
 
@@ -274,7 +274,7 @@ Each line is `severity[code] path:line name: message`, where the code is the fin
 
 ## Layers
 
-Layers run in the fairbanks host, not in this skill: the code layers, the document layer and the carry back. The user starts the host with this plugin's `work-subagents` skill. While it runs, each committed design edit that checks clean becomes a change that the layers carry forward. The `deliver.check` values name the commands a worker runs before it finishes, each a program and its arguments, and `design/meta/settings.toml` holds the tool's settings. Machine settings live in `.fairbanks/local.toml`. The host keeps its own state under `.fair/`, beside `design/`. Do not edit it.
+Layers run in the fairbanks host, not in this skill: the code layers, the document layer and the carry back. You start the host with this plugin's `work-subagents` skill. While it runs, each committed design edit that checks clean becomes a change that the layers carry forward. The `deliver.check` values name the commands a worker runs before it finishes, each a program and its arguments, and `design/meta/settings.toml` holds the tool's settings. Machine settings live in `.fairbanks/local.toml`. The host keeps its own state under `.fair/`, beside `design/`. Do not edit it.
 
 ## Edge Cases
 

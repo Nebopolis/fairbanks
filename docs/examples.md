@@ -194,7 +194,7 @@ Open Claude Code in `../queue-guide` and run:
 /fairbanks:work-subagents
 ```
 
-The job writes the crate and the page. [Answer any question it asks](integration.md#answer-what-the-driver-brings-back), and wait until the session reports `SETTLED`. Then look at the commits in `../queue-guide`.
+The job writes the crate and the page. The session [settles what comes up](integration.md#answer-what-the-driver-brings-back). Wait until it reports that the job has settled. Then look at the commits in `../queue-guide`.
 
 In the run shown here, an earlier change had already written the crate, so this commit adds only the page. The other files are the job's own records:
 
@@ -401,7 +401,7 @@ Open Claude Code in `../todo-carry` and run:
 /fairbanks:work-subagents
 ```
 
-[Answer any question the job asks](integration.md#answer-what-the-driver-brings-back), and wait until the session reports `SETTLED`. Run the commands below in `../todo-carry`.
+The session [settles what comes up](integration.md#answer-what-the-driver-brings-back). Wait until it reports that the job has settled. Run the commands below in `../todo-carry`.
 
 > [!NOTE]
 > The project also declares a check named `stubs`, which builds a skeleton of the crate: the same functions with empty bodies. If the job reports that `stubs` fails on unused functions, delete the line that starts with `#![deny(dead_code` from the skeleton file it names, and commit that in `../todo-carry`.

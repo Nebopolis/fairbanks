@@ -16,13 +16,22 @@ Read the `fair-compact` skill and its `LANGUAGE.md` before you write a `.fair` l
 
 `library` below is `scripts/library` in this skill's folder.
 
+### When you work alone
+
+Often nobody is there to answer: another agent gave you the task, or you reached for a model in the middle of your own work. You then take the user's part as well, and go through the steps without stopping:
+
+- Take the direction from the task, and the frame from what its result has to settle.
+- Settle a matter of judgment yourself. Record it as a value you picked, `? ∈ { VALUE } interim VALUE`, so it stays on the open list.
+- Apply a proposed change when the task covers it. Leave one that it does not cover, or that cannot be undone, as a proposal.
+- End with the answer, each value you picked and why, and what would change the answer.
+
 ## 1. Place the work
 
 A library is one git repository that holds many topics. A scratch folder is a library with one topic, so the steps are the same.
 
 - **The user names a folder that has `design/project.fair`.** Run `library map DIR` first. Reuse what is there: import its `pub` names instead of stating a fact twice. If the question is already answered, answer from the map and stop.
 - **The user names a new or empty folder.** Copy `template/` into it, dotfiles included. Run `git init` where no repository holds it, and `fairbanks design fmt DIR/design`. Commit the template as it stands, since the check gives no verdict before a repository's first commit.
-- **The user names none.** Ask whether this is scratch or belongs in a library, and where.
+- **The user names none.** Work in a scratch folder, `mktemp -d`, and say where it is. It can move into a library later as it stands.
 
 Then make a branch named for the topic, in a git worktree when the library has other work under way. Two topics written on two branches merge cleanly, since the template has git merge the ids, ties and confirmed tables row by row through `fairbanks`. In a clone where `design fmt` has not run, run `fairbanks merge setup` before you merge. Run `design fmt` and the design check after a merge.
 

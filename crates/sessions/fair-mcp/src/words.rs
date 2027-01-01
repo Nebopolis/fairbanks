@@ -50,7 +50,7 @@ pub(crate) fn role_of(home: &Home) -> Role {
 /// What the plugin's server tells every session as it connects, then how its runtime arms a person's feed, `arms_feed`.
 pub(crate) fn instructions(arms_feed: &CrateWords) -> String {
     format!(
-        "fairbanks carries compact .fair designs to code and documents. A worker calls {} first. A person's session calls {}. {}",
+        "fairbanks carries compact .fair designs to code and documents. A worker calls {} first. A session that wants a design carried calls {}, and settles what comes up in that job. {}",
         calls::Brief::NAME,
         calls::Start::NAME,
         Plainly(arms_feed)
@@ -77,10 +77,10 @@ macro_rules! describe_static {
 
 describe_static! {
     calls::Jobs => "The jobs in reach, one per checkout: those of the repository that holds this session's directory, else of each repository directly under it, else of each checkout a session reached, and the jobs this session holds. Each job's hash and path, and whether its host is served by this session, joined by this session, served by another session, restarting, parked, or not started. A hash names only a job this lists. A path names a job anywhere.",
-    calls::Finish => "Finish a job: retire every worker its host launched, remove their worktrees, branches and sessions, delete the job's change refs, and stop the host, whichever session serves it. A running change does not land. Call it when the user says the job is done, before the job worktree is removed. In tooled mode it first merges the job's local design into the design main, once the job's pull request has merged and the default branch is updated.",
+    calls::Finish => "Finish a job: retire every worker its host launched, remove their worktrees, branches and sessions, delete the job's change refs, and stop the host, whichever session serves it. A running change does not land. Call it when the job's work is done, before the job worktree is removed. In tooled mode it first merges the job's local design into the design main, once the job's pull request has merged and the default branch is updated.",
     calls::Status => "The host's state: pause, changes in progress, workers, open events, open decisions, and the layers a run takes.",
     calls::Events => "Events after an event, oldest first.",
-    calls::Show => "The detail of an event (e<n>), change (c<n>) or worker (worker:<session>). With the id rows, one page of the open findings, with their total and where the next page starts, and apart the outdated findings: reported rows whose place a land changed since the report, which a person may close together with close_outdated.",
+    calls::Show => "The detail of an event (e<n>), change (c<n>) or worker (worker:<session>). With the id rows, one page of the open findings, with their total and where the next page starts, and apart the outdated findings: reported rows whose place a land changed since the report, which close_outdated closes together.",
     calls::Answer => "Answer a question event.",
     calls::Decide => "Choose one of the options an engine decision or host event offers, or wait on a question, which keeps it open for a person's answer. The host records the choice with its why and with who made it: the job's supervisor, or a person.",
     calls::Undo => "Revert a landed change on the job branch.",
