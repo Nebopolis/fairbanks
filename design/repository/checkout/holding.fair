@@ -40,20 +40,30 @@ component any_process
   via outside
 
 enum ClaimEvent =
-  | take { root: Resolved via key, taker: Pid, written: bool, cleared: bool } via observed {
-    of = any_process
-  }
-  | mark { root: Resolved via key, who: Pid, restarting: bool, written: bool } via observed {
-    of = any_process
-  }
-  | release { root: Resolved via key, who: Pid, cleared: bool } via observed { of = any_process }
+  | take {
+    root: Resolved via key,
+    taker: Pid,
+    written: bool via observed { by = filesystem },
+    cleared: bool via observed { by = filesystem }
+  } via observed { of = any_process }
+  | mark {
+    root: Resolved via key,
+    who: Pid,
+    restarting: bool,
+    written: bool via observed { by = filesystem }
+  } via observed { of = any_process }
+  | release {
+    root: Resolved via key,
+    who: Pid,
+    cleared: bool via observed { by = filesystem }
+  } via observed { of = any_process }
   | holder_execs { root: Resolved via key } via observed { of = lock.kernel }
   | holder_dies { root: Resolved via key, writing: bool } via observed { of = lock.kernel }
   | files_removed { root: Resolved via key } via observed { by = filesystem }
 
 record ClaimFile {
   root: Resolved via unique,
-  phase: ClaimPhase,
+  phase: ClaimPhase via store.kept { in = claim_file },
   file_lock: lock.lock,
   holder: Pid,
   stored: Claimed? via store.kept { in = claim_file },
@@ -61,7 +71,7 @@ record ClaimFile {
 }
 var claims: list[ClaimFile]
 
-machine claim_lifecycle over ClaimFile.phase on ClaimEvent initial stale for c ∈ claims
+machine claim_lifecycle over ClaimFile.phase on ClaimEvent initial unclaimed for c ∈ claims
   open on take { @taker, @written, @cleared }
     | written → held do take_lock(c, taker), write_ignore(c), write_mark(c, false)
     | cleared → unclaimed do try_ignore(c), clear_record(c)

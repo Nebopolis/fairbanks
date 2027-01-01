@@ -3,7 +3,6 @@ use std.git { git, merge_base }
 use std.observed { observed }
 use std.process
 use std.sets
-use std.store
 use language.base { BlobId, CallAgain, RepoPath }
 
 section what_a_finish_does_with_the_design
@@ -287,20 +286,14 @@ enum FinishEvent =
     mains_at_decided: bool via observed { by = filesystem },
     design_was_read: bool via observed { by = filesystem }
   }
-store.file finish_refs {
-  path = ".git/refs/fair/finish",
-  holds = Finishing,
-  format = store.format.text
-}
-
 record Finishing {
   state: FinishState,
-  finish: Finish via store.kept { in = finish_refs },
-  in_main: bool via store.kept { in = finish_refs },
-  followed: bool via store.kept { in = finish_refs },
-  design_ref: bool via store.kept { in = finish_refs },
-  job_refs: bool via store.kept { in = finish_refs },
-  copies: bool via store.kept { in = finish_refs }
+  finish: Finish,
+  in_main: bool,
+  followed: bool,
+  design_ref: bool,
+  job_refs: bool,
+  copies: bool
 } where finish is merge ∨ ¬ in_main
 
 machine finishing_a_job over Finishing.state on FinishEvent initial decided terminal ended

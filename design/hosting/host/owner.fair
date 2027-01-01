@@ -41,9 +41,10 @@ machine owner_turn over Owner.state on OwnerEvent initial serving terminal stopp
   serving on work_panicked → stopped do apply, save, publish, append_log, carry_events, start_work, reply
   serving on dropped → stopped do save, publish, append_log, carry_events, start_work
   rule r_work_starts_after_the_save_of_the_move_that_asked_for_it must then started ≤ saved
+  rule r_events_are_logged_after_the_save must then logged ≤ saved
   rule r_a_restart_reads_the_kept_marks must when process.process_event.restarted then (
-    moved' := (max n ∈ { saved, logged, started } · n)
-    ∧ shown' := 0
+    moved' := saved
+    ∧ shown' := saved
     ∧ heard' := 0
     ∧ replied' := 0
     ∧ save_failed' := false
@@ -82,9 +83,11 @@ effect publish writes shown
   rule r_all_may_be_shown may then shown' := moved
 effect append_log writes logged, log_failed
   rule r_all_or_the_next_time must then (
-    (log_failed' ∧ logged' = logged) ∨ (¬ log_failed' ∧ logged' = moved)
+    match save_failed
+    | true → logged' := logged ∧ log_failed' := log_failed
+    | false → (log_failed' ∧ logged' = logged) ∨ (¬ log_failed' ∧ logged' = moved)
   )
-  rule r_log_may_hold may then log_failed' := false ∧ logged' := moved
+  rule r_log_may_hold may when ¬ save_failed then log_failed' := false ∧ logged' := moved
 effect carry_events writes heard
   rule r_only_what_the_log_holds must then heard' := logged
 effect start_work writes started do send(LaneEvent.sent)

@@ -271,7 +271,21 @@ component carrying
   rule r_a_restored_change_goes_on_unless_git_lost_its_input must when (
     Moves.restored ∧ slot.phase ∈ PhaseKind.holding
   ) then slot.phase' = slot.phase ∨ send(SlotEvent.input_lost)
-  rule r_restored_keeps_the_slot_phase must when Moves.restored then slot.phase' = slot.phase
+  rule r_a_restored_slot_drops_reading_and_lost_input must when Moves.restored then (
+    match slot.phase ∈ PhaseKind.holding
+    | false → slot.phase' = PhaseKind.free ∧ slot.flight' = slot.flight
+    | true → (
+      (slot.phase' = slot.phase ∧ slot.flight' = slot.flight)
+      ∨ (
+        slot.phase' = PhaseKind.free
+        ∧ send(SlotEvent.input_lost)
+        ∧ (
+          slot.flight'
+          = (match lands_change(slot.flight) | true → Flight.free | false → slot.flight)
+        )
+      )
+    )
+  )
   rule r_a_start_goes_on_from_where_the_job_stood must when Moves.started then send(
     SlotEvent.restarted
   )

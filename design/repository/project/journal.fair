@@ -3,7 +3,6 @@ use std.git { git }
 use std.observed { fact, observed }
 use std.process
 use std.sets
-use std.store
 use language.base { JobHash }
 use repository.git { Landing, Refusal }
 
@@ -82,19 +81,13 @@ enum JournalEvent =
   }
   | end
   | drop_begun
-store.file journal_refs {
-  path = ".git/refs/fair/journal",
-  holds = Entry,
-  format = store.format.text
-}
-
 record Entry {
   state: EntryState,
   own: bool,
-  at_commit: ReadCommit? via store.kept { in = journal_refs },
-  at_onto: ViewCommit? via store.kept { in = journal_refs },
-  at_landed: ViewCommit? via store.kept { in = journal_refs },
-  branch: ViewCommit via store.kept { in = journal_refs }
+  at_commit: ReadCommit?,
+  at_onto: ViewCommit?,
+  at_landed: ViewCommit?,
+  branch: ViewCommit
 }
 
 machine land_journal over Entry.state on JournalEvent initial clear
