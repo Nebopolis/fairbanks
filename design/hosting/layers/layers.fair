@@ -187,6 +187,11 @@ section kinds_in_use
 
 pub record Active { words: set[text] } where words ≠ {}
   pub op holds(self, d: Deliverable) → bool = d.kind ∈ self.words ∨ d.own_name ∈ self.words
+    rule a_kind_named_holds_its_deliverables must when d.kind ∈ self.words then result
+    rule a_deliverable_named_is_held must when d.own_name ∈ self.words then result
+    rule what_no_word_names_is_left_out must when (
+      d.kind ∉ self.words ∧ d.own_name ∉ self.words
+    ) then ¬ result
 
 record InUse {
   kinds: list[KindInUse],

@@ -213,6 +213,24 @@ fn needs_no_reader(span: SpanSeen) = (
   rule a_full_host_reads_a_span_of_design_text_alone must then (
     result ∧ ¬ span.limited ⇒ span.only_design_text
   )
+  rule what_no_unit_of_a_limited_host_reaches_needs_no_reader must when (
+    span.limited
+    ∧ ¬ span.a_unit_reaches_it
+    ∧ ¬ span.touches_design_text
+    ∧ ¬ span.start_is_gone
+    ∧ span.commits ≠ {}
+    ∧ span.both_ends_read
+  ) then result
+  rule a_design_that_says_something_new_is_read must when (
+    span.touches_design_text ∧ ¬ span.only_deliverables_change ∧ ¬ span.says_what_it_said
+  ) then ¬ result
+  rule a_design_that_says_what_it_said_needs_no_reader must when (
+    span.only_design_text
+    ∧ (span.only_deliverables_change ∨ span.says_what_it_said)
+    ∧ ¬ span.start_is_gone
+    ∧ span.commits ≠ {}
+    ∧ span.both_ends_read
+  ) then result
 
 section what_a_follow_does_with_a_hand_edit
 

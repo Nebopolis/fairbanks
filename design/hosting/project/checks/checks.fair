@@ -81,6 +81,13 @@ pub opaque record CheckOn {
 fn settled(settles: set[NodeKey]?, d: Declared) → bool = (
   match settles | none → true | @keys → (∃ key ∈ keys · belongs(d, key))
 )
+  rule a_full_host_settles_on_every_check must when settles = none then result
+  rule a_check_of_no_worked_deliverable_is_left_out must when (
+    match settles | none → false | @keys → (∀ key ∈ keys · ¬ belongs(d, key))
+  ) then ¬ result
+  rule a_check_of_a_worked_deliverable_is_run must when (
+    match settles | none → false | @keys → (∃ key ∈ keys · belongs(d, key))
+  ) then result
 
 pub opaque record CheckAsk { on: CheckOn, asked: Asked }
   pub op check(self) → CheckId = called_check(call_of(self))
