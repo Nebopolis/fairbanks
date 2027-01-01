@@ -1403,6 +1403,9 @@ impl Carrying {
         let seat = self.state.seats.of_task(task);
         let of = self.state.tasks.first_finding(task);
         self.report_taken(task, None);
+        if let Some(of) = of {
+            self.report_sends_back(task, of, &why);
+        }
         let outcome = crate::ReportOutcome::Refused(why);
         tell(next, seat, Tell::Reported(ReportedFinding { of, outcome }));
     }
