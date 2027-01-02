@@ -9,7 +9,7 @@ use fair_code::{
     CodeBodies, CodeConst, CodeFiles, CodeIdent, CodeItem, CodeLanguage, CodeSignature,
     CodeSurface, FieldShape, ItemKey, ItemShape, Outside, SourceOrder,
 };
-use fair_lang::{Design, MadeLine, MadeSlot, MadeType, MadeValue, MadeVia, PartKind};
+use fair_lang::{Design, MadeLine, MadeSlot, MadeType, MadeValue, MadeVia, PartKind, wire_marks};
 use fair_ties::TiesAt;
 
 use crate::calls::{CallForm, Calls};
@@ -17,7 +17,7 @@ use crate::heads::{Heads, Params, SelfParam, qualified};
 use crate::layout::{Home, Layout, candidates};
 use crate::plan::{Plan, calls_through, package_dir};
 use crate::traits::op_names;
-use crate::types::{Gives, OutsideUses, Scalar, TypeAt, core_name};
+use crate::types::{Gives, OutsideUses, Scalar, TypeAt, core_name, std_path_type};
 use crate::writer::{BELOW_MODULE, Writer, WrittenEffect, unused, word};
 use crate::{LeftOut, LiftError, LiftKinds, LiftReach, LiftScope, Lifted};
 
@@ -61,49 +61,6 @@ struct WrittenVariants {
 /// A holder's own `via` mark, and each of its members with the mark it has.
 type Marked<T> = (Option<MadeVia>, Vec<(Name, T, Option<MadeVia>)>);
 
-/// The `std.wire` cases, in the order `wire_marks` considers them.
-const WIRE_CASES: [&str; 8] = [
-    "snake",
-    "kebab",
-    "camel",
-    "pascal",
-    "screaming",
-    "screaming_kebab",
-    "lower",
-    "upper",
-];
-
-/// Spells a design member name in one of `std.wire`'s cases.
-fn spell_wire_case(case: &str, written: &str) -> String {
-    let words: Vec<String> = written
-        .split('_')
-        .filter(|part| !part.is_empty())
-        .map(str::to_ascii_lowercase)
-        .collect();
-    let title = |word: &str| {
-        let mut chars = word.chars();
-        match chars.next() {
-            Some(first) => format!("{}{}", first.to_ascii_uppercase(), chars.as_str()),
-            None => String::new(),
-        }
-    };
-    match case {
-        "snake" => words.join("_"),
-        "kebab" => words.join("-"),
-        "camel" => words
-            .iter()
-            .enumerate()
-            .map(|(i, w)| if i == 0 { w.clone() } else { title(w) })
-            .collect(),
-        "pascal" => words.iter().map(|w| title(w)).collect(),
-        "screaming" => words.join("_").to_ascii_uppercase(),
-        "screaming_kebab" => words.join("-").to_ascii_uppercase(),
-        "lower" => words.concat(),
-        "upper" => words.concat().to_ascii_uppercase(),
-        _ => written.to_owned(),
-    }
-}
-
 /// The `via` mark of how a format spells the members `made` of a record or an enum in `file`,
 /// which it writes as `spelt`, and each member with its own.
 fn marked<T>(
@@ -112,57 +69,24 @@ fn marked<T>(
     made: Vec<(Name, T)>,
     spelt: Vec<Option<String>>,
 ) -> Marked<T> {
-    let plain = made
-        .iter()
-        .zip(&spelt)
-        .filter(|((name, _), wire)| wire.as_deref() == Some(name.as_str()))
-        .count();
-    let mut best_case: Option<&str> = None;
-    let mut best_count = plain;
-    for case in WIRE_CASES {
-        let count = made
-            .iter()
-            .zip(&spelt)
-            .filter(|((name, _), wire)| {
-                wire.as_deref()
-                    .is_some_and(|w| w == spell_wire_case(case, name.as_str()))
-            })
-            .count();
-        if count > best_count {
-            best_count = count;
-            best_case = Some(case);
-        }
-    }
-    let holder = best_case.and_then(|case| {
-        let case_name = case.parse::<Name>().ok()?;
-        writer.wire_mark(
-            file,
-            fair_base::fixed!(Name, "wire"),
-            vec![(fair_base::fixed!(Name, "case"), MadeValue::name(case_name))],
-        )
-    });
-    let members = made
-        .into_iter()
+    let named: Vec<(Name, Option<String>)> = (made.iter())
+        .map(|(name, _)| name.clone())
         .zip(spelt)
-        .map(|((name, member), wire)| {
-            let via = wire.and_then(|wire| {
-                let expected = best_case.map_or_else(
-                    || name.as_str().to_owned(),
-                    |case| spell_wire_case(case, name.as_str()),
-                );
-                if wire == expected {
-                    return None;
-                }
-                writer.wire_mark(
-                    file,
-                    fair_base::fixed!(Name, "wire_name"),
-                    vec![(fair_base::fixed!(Name, "name"), MadeValue::text(&wire))],
-                )
-            });
-            (name, member, via)
-        })
         .collect();
-    (holder, members)
+    let (holder, marks) = wire_marks(&named);
+    let any = holder.is_some() || marks.iter().any(Option::is_some);
+    if any && writer.use_wire(file) {
+        let members = (made.into_iter().zip(marks))
+            .map(|((name, member), via)| (name, member, via))
+            .collect();
+        (holder, members)
+    } else {
+        let members = made
+            .into_iter()
+            .map(|(name, member)| (name, member, None))
+            .collect();
+        (None, members)
+    }
 }
 
 /// An impl of a trait: its type, its trait, and each method's key with its name.
@@ -840,9 +764,8 @@ fn literal(value: &CodeConst, ty: &MadeType) -> Option<MadeValue> {
         CodeConst::Ratio(n) => is(Scalar::Ratio).then(|| MadeValue::ratio(*n)),
         CodeConst::Millis(n) => is(Scalar::Duration).then(|| MadeValue::millis(*n)),
         CodeConst::Bool(b) => is(Scalar::Bool).then(|| MadeValue::truth(*b)),
-        CodeConst::Text(text) => {
-            ((is(Scalar::Text) || is(Scalar::Path)) && written(text)).then(|| MadeValue::text(text))
-        }
+        CodeConst::Text(text) => ((is(Scalar::Text) || *ty == std_path_type()) && written(text))
+            .then(|| MadeValue::text(text)),
         CodeConst::Texts(list) => {
             let texts = MadeType::applied(
                 core_name(fair_base::fixed!(Name, "list")),

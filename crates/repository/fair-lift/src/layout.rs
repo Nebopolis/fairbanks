@@ -15,7 +15,7 @@ use fair_lang::{
 
 use crate::plan::{Plan, holds_value, package_dir};
 use crate::scope::{LiftReach, module_of};
-use crate::writer::{WriteAt, Writer, below_module};
+use crate::writer::{WriteAt, Writer, below_module, paths_module, wire_module};
 use crate::{LiftError, LiftKinds, Unlifted};
 
 /// The folders a lift writes into and the homes of its nodes.
@@ -185,9 +185,11 @@ impl<'a> Layout<'a> {
                 writer.carry(folder.clone());
             }
             let below = below_module();
+            let wire = wire_module();
+            let paths = paths_module();
             for (used, _) in self.design.imports(&folder).into_iter().flatten() {
-                // The writer keeps this one's name free itself.
-                if used != below {
+                // The writer keeps these modules' names free itself.
+                if used != below && used != wire && used != paths {
                     writer.take(&folder, used.name());
                 }
             }
