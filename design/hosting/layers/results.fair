@@ -2,7 +2,17 @@
 use std.sets
 use std.strings
 use language { Design, LayerName }
-use language.base { Cell, CitedText, InDeliverable, NodeKey, NodePath, NonNeg, RepoDir, RepoPath }
+use language.base {
+  Cell,
+  CitedText,
+  Failure,
+  InDeliverable,
+  NodeKey,
+  NodePath,
+  NonNeg,
+  RepoDir,
+  RepoPath
+}
 use language.base { CrateName, OwnCrate, Piece, Unreadable, dir_at, is_plain_steps, node_key_mark }
 use language.code { ItemName, ReadFile, read_file_item }
 use language.ties { CodeAt, CodeRole, Fallen, FileAt, Place, Recorder, Tie, TieRole, TiesEditing }
@@ -66,6 +76,9 @@ pub opaque record TiesOf { editing: TiesEditing, deliverable: NodeKey, roles: Ro
       self.editing'.rows(),
       result
     )
+    rule code_may_fail may then (
+      self.editing' := self.editing ∧ result := tie_error(self.roles, TieRole.code(role))
+    )
   pub op tie_verifies(
     self,
     node: NodeKey,
@@ -85,6 +98,21 @@ pub opaque record TiesOf { editing: TiesEditing, deliverable: NodeKey, roles: Ro
         )
       )
     )
+    rule tie_verifies_may_fail may then (
+      self.editing' := self.editing
+      ∧ (
+        result
+        := tie_error(
+          self.roles,
+          Tie.verifies(
+            node,
+            CodeAt { file = FileAt { deliverable = self.deliverable, path = file }, item },
+            Recorder.host,
+            reason
+          ).role()
+        )
+      )
+    )
   pub op untie_code(self, node: NodeKey, role: CodeRole, file: InDeliverable, item: Cell?) → Result[
     bool,
     LayerError
@@ -94,6 +122,43 @@ pub opaque record TiesOf { editing: TiesEditing, deliverable: NodeKey, roles: Ro
       self.editing.rows(),
       self.editing'.rows(),
       result
+    )
+    rule untie_code_runs_on_editing must then (
+      match self.roles.may_write(TieRole.code(role))
+      | false → (
+        self.editing' := self.editing
+        ∧ (
+          result
+          := Result.err {
+            error = LayerError { laid = Laid.unwritable { role = TieRole.code(role) } }
+          }
+        )
+      )
+      | true → (
+        self.editing.untie(
+          Tie.code(
+            node,
+            role,
+            CodeAt { file = FileAt { deliverable = self.deliverable, path = file }, item },
+            Recorder.host,
+            none
+          )
+        )
+        ∧ (
+          result
+          := Result.ok {
+            value = self.editing.untie(
+              Tie.code(
+                node,
+                role,
+                CodeAt { file = FileAt { deliverable = self.deliverable, path = file }, item },
+                Recorder.host,
+                none
+              )
+            ).result
+          }
+        )
+      )
     )
   pub op place_pages(self, pages: list[(NodeKey, Cell)], headings: list[Cell]?) → Result[
     bool,
@@ -115,6 +180,30 @@ pub opaque record TiesOf { editing: TiesEditing, deliverable: NodeKey, roles: Ro
         )
       )
     )
+    rule place_pages_runs_on_editing must then (
+      match role_of("page")
+      | @page when page ≠ none ∧ ¬ self.roles.may_write(page) → (
+        self.editing' := self.editing
+        ∧ result := Result.err { error = LayerError { laid = Laid.unwritable { role = page } } }
+      )
+      | _ → (
+        self.editing.place_pages(self.deliverable, pages, headings)
+        ∧ (
+          result
+          := Result.ok {
+            value = self.editing.place_pages(self.deliverable, pages, headings).result
+          }
+        )
+      )
+    )
+
+fn tie_error[T](roles: RowRoles, role: TieRole) → Result[T, LayerError] = (
+  match roles.may_write(role)
+  | false → Result.err { error = LayerError { laid = Laid.unwritable { role } } }
+  | true → Result.err {
+    error = LayerError { laid = Laid.unreadable { why = Failure.io, path = none } }
+  }
+)
 
 record RowLink {
   of: TiesOf,

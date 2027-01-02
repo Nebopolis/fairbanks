@@ -282,6 +282,17 @@ pub opaque record Git {
       claim,
       result
     )
+    rule may_fail_in_the_store may then (
+      self' := self
+      ∧ (
+        result
+        := (
+          match claim.root() = self.at
+          | false → git_error(Cause.claim_elsewhere { claimed = claim.root().path })
+          | true → git_error(store_fault)
+        )
+      )
+    )
 
   pub op has[K](self, oid: Oid[K]) → bool = holds_object(self.repo, oid.object())
   pub op read(self, blob: BlobId) → Result[FileOf, GitError]
@@ -303,6 +314,7 @@ pub opaque record Git {
         | _ → true
       )
     )
+    rule may_fail_in_the_store may then self' := self ∧ result := git_error(store_fault)
   pub op write_file(self, file: path) → Result[BlobId, GitError] writes self
     rule a_streamed_file_is_held_as_it_is must then (
       blob_written(self, self', result)
@@ -314,6 +326,7 @@ pub opaque record Git {
         | _ → true
       )
     )
+    rule may_fail_in_the_store may then self' := self ∧ result := git_error(store_fault)
 
   pub op resolve(self, rev: Rev) → Result[CommitId, GitError] = (
     match rev_commit(self.repo, rev.text)
@@ -454,6 +467,17 @@ pub opaque record Git {
       patch,
       result
     )
+    rule may_fail_in_the_store may then (
+      self' := self
+      ∧ (
+        result
+        := (
+          match tree_files(self.repo, base)
+          | Result.err { @error } → Result.err { error }
+          | Result.ok { etc } → git_error(store_fault)
+        )
+      )
+    )
 
   pub op write_tree(self, base: TreeId?, changes: Diff) → Result[TreeId, GitError] writes self
     rule a_written_tree_is_its_base_with_the_changes must then tree_written(
@@ -463,6 +487,7 @@ pub opaque record Git {
       changes,
       result
     )
+    rule may_fail_in_the_store may then self' := self ∧ result := git_error(store_fault)
   pub op commit_tree(self, tree: TreeId, parents: Parents, message: Print) → Result[
     CommitId,
     GitError
@@ -485,6 +510,17 @@ pub opaque record Git {
       )
       | _ → result = git_error(Cause.no_identity) ∧ self.repo' = self.repo
     )
+    rule may_fail_in_the_store may then (
+      self' := self
+      ∧ (
+        result
+        := (
+          match (self.repo.config.author, self.repo.config.committer)
+          | (@author, @committer) when author ≠ none ∧ committer ≠ none → git_error(store_fault)
+          | _ → git_error(Cause.no_identity)
+        )
+      )
+    )
   pub op commit_tree_fixed(self, tree: TreeId, parents: Parents, message: Print) → Result[
     CommitId,
     GitError
@@ -503,6 +539,7 @@ pub opaque record Git {
       },
       result
     )
+    rule may_fail_in_the_store may then self' := self ∧ result := git_error(store_fault)
 
   pub op merge_base(self, a: CommitId, b: CommitId) → Result[CommitId?, GitError] = base_of(
     self.repo,
@@ -531,6 +568,7 @@ pub opaque record Git {
       labels,
       result
     )
+    rule may_fail_in_the_store may then self' := self ∧ result := git_error(store_fault)
   pub op merged_at(self, head: CommitId, target: CommitId) → Result[
     CommitId?,
     GitError
@@ -582,8 +620,10 @@ pub opaque record Git {
 
   pub op snapshot(self, local: list[PathRule]) → Result[TreeId, GitError] writes self
     rule a_snapshot_is_the_checkout_as_it_stands must then snapshot_made(self, self', local, result)
+    rule may_fail_in_the_store may then self' := self ∧ result := git_error(store_fault)
   pub op read_untracked(self, rules: list[PathRule]) → Result[CheckoutFiles, GitError] writes self
     rule untracked_files_are_read_and_stored must then untracked_read(self, self', rules, result)
+    rule may_fail_in_the_store may then self' := self ∧ result := git_error(store_fault)
   pub op edited(self, tree: TreeId, within: list[PathRule]) → Result[list[RepoPath], GitError] = (
     match edits_against(self, tree, [within])
     | Result.ok { value = @edits } → Result.ok { value = sorted_keys(edits) }
@@ -599,6 +639,7 @@ pub opaque record Git {
       edits_against(self, tree, within),
       result
     )
+    rule may_fail_in_the_store may then self' := self ∧ result := git_error(store_fault)
   pub op store_untracked(self, read: CheckoutFiles, within: list[PathRule]) → Result[
     Diff,
     GitError
@@ -609,6 +650,7 @@ pub opaque record Git {
       Result.ok { value = edits_of(self, {}, [within], read.files) },
       result
     )
+    rule may_fail_in_the_store may then self' := self ∧ result := git_error(store_fault)
   pub op write_checkout(self, dir: path, tree: TreeId, head: CommitId) → Result[
     none,
     GitError
@@ -621,6 +663,7 @@ pub opaque record Git {
       head,
       result
     )
+    rule may_fail_in_the_store may then self' := self ∧ result := git_error(store_fault)
   pub op ignored(self, patterns: RepoPath) → Result[list[RepoPath], GitError]
     rule only_untracked_files_are_ignored must then ignored_by(self.repo, patterns, result)
 
@@ -647,6 +690,7 @@ pub opaque record GitWriter { git: Git } where git.objects = Objects.stored
       moved_or_kept(self.git.repo.refs, self.git.repo.symbolic, moves, self.git.repo'.refs, result)
       ∧ only_refs_moved(self.git.repo, self.git.repo')
     )
+    rule may_fail_in_the_store may then self.git' := self.git ∧ result := git_error(store_fault)
   pub op move_refs_or[E](
     self,
     moves: list[RefMove],
@@ -669,6 +713,9 @@ pub opaque record GitWriter { git: Git } where git.objects = Objects.stored
       )
     )
     rule a_ref_move_leaves_the_checkout must then only_refs_moved(self.git.repo, self.git.repo')
+    rule may_fail_in_the_store may then (
+      self.git' := self.git ∧ result := Result.err { error = on_git }
+    )
   pub op lay(
     self,
     files: list[FileMove],
@@ -682,8 +729,10 @@ pub opaque record GitWriter { git: Git } where git.objects = Objects.stored
       `record`,
       result
     )
+    rule may_fail_in_the_store may then self.git' := self.git ∧ result := git_error(store_fault)
   pub op exclude(self, rules: list[PathRule]) → Result[none, GitError] writes self.git
     rule excluded_files_are_hidden must then hidden_by(self.git.repo, self.git.repo', rules, result)
+    rule may_fail_in_the_store may then self.git' := self.git ∧ result := git_error(store_fault)
   pub op switch(self, branch: BranchName) → Result[none, GitError] writes self.git
     rule a_switch_keeps_uncommitted_edits must then switched(
       self.git.repo,
@@ -691,12 +740,47 @@ pub opaque record GitWriter { git: Git } where git.objects = Objects.stored
       branch,
       result
     )
+    rule may_fail_in_the_store may then (
+      self.git' := self.git
+      ∧ (
+        result
+        := (
+          match commit_in(self.git.repo.refs, RefName.branch(branch))
+          | none → git_error(store_fault)
+          | @tip → (
+            match (
+              self.git.repo.head.commit ≠ none,
+              staged_in_the_way(
+                self.git.repo,
+                files_diff(
+                  held_files(self.git.repo, head_tree(self.git.repo)),
+                  held_files(self.git.repo, tree_of_commit(self.git.repo, tip))
+                )
+              )
+            )
+            | (true, @paths) when paths ≠ [] → git_error(Cause.staged_in_the_way { paths })
+            | _ → git_error(store_fault)
+          )
+        )
+      )
+    )
   pub op land(self, land: Land) → Result[Landing[none], GitError] writes self.git
     rule a_land_moves_all_or_brings_the_checkout_back must then land_made(
       self.git.repo,
       self.git.repo',
       land,
       result
+    )
+    rule may_fail_in_the_store may then (
+      self.git' := self.git
+      ∧ (
+        result
+        := (
+          match self.git.repo.head.branch = land.branch ∧ self.git.repo.head.commit = land.onto
+          | false → Result.ok { value = Landing.stale }
+          | true → git_error(store_fault)
+        )
+      )
     )
   pub op undo_land(self, change: TreeId, onto: CommitId, files: list[FileMove]) → Result[
     Refusal?,
@@ -720,6 +804,7 @@ pub opaque record GitWriter { git: Git } where git.objects = Objects.stored
         )
       }
     )
+    rule may_fail_in_the_store may then self.git' := self.git ∧ result := git_error(store_fault)
   pub op reset_worktree(
     self,
     dir: path,
@@ -736,6 +821,7 @@ pub opaque record GitWriter { git: Git } where git.objects = Objects.stored
       local,
       result
     )
+    rule may_fail_in_the_store may then self.git' := self.git ∧ result := git_error(store_fault)
   pub op remove_worktree(self, dir: path, branch: BranchName) → Result[
     none,
     GitError
@@ -747,3 +833,4 @@ pub opaque record GitWriter { git: Git } where git.objects = Objects.stored
       branch,
       result
     )
+    rule may_fail_in_the_store may then self.git' := self.git ∧ result := git_error(store_fault)
