@@ -1,5 +1,6 @@
 # fair
 use std.sets
+use std.strings
 use hosting.layers { Active }
 use language.base { Resolved }
 use service {
@@ -141,6 +142,15 @@ fn refused_below_the_top(at_the_top: bool, own_design: bool) → bool = ¬ at_th
   rule a_folder_with_no_design_of_its_own_means_its_checkout must then ¬ own_design ⇒ ¬ result
   rule the_top_of_a_checkout_is_never_refused must when at_the_top then ¬ result
   rule a_design_below_the_top_is_refused must when ¬ at_the_top ∧ own_design then result
+
+fn launched_with(command: list[text], asked: Active?) → list[text] = (
+  match asked
+  | none → command
+  | @a → command ++ ["--deliverables", strings.join(sets.listed(a.words), ",")]
+)
+  rule a_start_that_names_none_launches_the_command_as_it_is must when asked = none then (
+    result = command
+  )
 
 section finishing_a_job
 

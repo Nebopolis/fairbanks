@@ -1845,6 +1845,19 @@ impl<'a> Revision<'a> {
         Some(self.stages.get(at)?.view(&self.at))
     }
 
+    /// Whether its host works on the deliverable `key`.
+    #[must_use]
+    pub fn works_on(&self, key: NodeKey) -> bool {
+        self.in_use.works_on(self.at.design(), key)
+    }
+
+    /// Whether a deliverable its host leaves out ships `path`.
+    #[must_use]
+    pub fn leaves(&self, path: &RepoPath) -> bool {
+        (self.at.design().deliverables().iter())
+            .any(|deliverable| !self.works_on(deliverable.key) && deliverable.entry().covers(path))
+    }
+
     /// The files the targets' derives write at this revision, each derived once from the revision's file, each the revision does not already hold so.
     ///
     /// # Errors

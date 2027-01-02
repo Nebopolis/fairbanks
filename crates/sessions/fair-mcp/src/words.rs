@@ -1110,7 +1110,14 @@ pub(crate) enum ServerTold {
     /// No checkout holds the session's folder.
     NoCheckout(PathBuf),
     /// The session already holds the job's host.
-    AlreadyStarted(JobHash),
+    AlreadyStarted {
+        /// The job.
+        job: JobHash,
+        /// Whether the call named deliverables other than the host's.
+        other_deliverables: bool,
+        /// The deliverables it works on, all where none.
+        deliverables: Option<Active>,
+    },
     /// The session started the host of the job at the checkout in `mode`.
     Started {
         /// The job.
@@ -1128,6 +1135,8 @@ pub(crate) enum ServerTold {
         job: JobHash,
         /// Its checkout.
         root: PathBuf,
+        /// Whether the call named deliverables other than the host's.
+        other_deliverables: bool,
         /// The deliverables it works on, all where none.
         deliverables: Option<Active>,
     },
@@ -1202,10 +1211,15 @@ impl Renders for ServerTold {
                 "{} is in no checkout. Call {jobs} to list the jobs, or name a job's path.",
                 dir.display()
             ),
-            ServerTold::AlreadyStarted(job) => write!(
+            ServerTold::AlreadyStarted {
+                job,
+                other_deliverables,
+                deliverables,
+            } => write!(
                 into,
                 "The host of job {job} is already started in this session."
-            ),
+            )
+            .and_then(|()| push_works(*other_deliverables, deliverables.as_ref(), into)),
             ServerTold::Started {
                 job,
                 root,
@@ -1216,13 +1230,14 @@ impl Renders for ServerTold {
             ServerTold::Orchestrated {
                 job,
                 root,
+                other_deliverables,
                 deliverables,
             } => write!(
                 into,
                 "Started the host of job {job} at {} through the configured orchestrator. This session joined it as a client.",
                 root.display()
             )
-            .and_then(|()| push_limited(deliverables.as_ref(), into)),
+            .and_then(|()| push_works(*other_deliverables, deliverables.as_ref(), into)),
             ServerTold::OrchestratorRan(end) => push_orchestrator_ran(end, into),
             ServerTold::OrchestratorUnanswered => write!(
                 into,
@@ -1298,7 +1313,12 @@ fn push_joined(
         "Another session already serves the host of job {job} at {}. This session joined it as a client.{how}",
         root.display()
     )?;
-    if !other_deliverables {
+    push_works(other_deliverables, deliverables, into)
+}
+
+/// Says into `into` what a host another start chose works on: a warning where the call named other deliverables, else those it is limited to.
+fn push_works(other: bool, deliverables: Option<&Active>, into: &mut String) -> std::fmt::Result {
+    if !other {
         return push_limited(deliverables, into);
     }
     let works = Active::said(deliverables);

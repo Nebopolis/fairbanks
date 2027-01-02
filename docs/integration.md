@@ -140,7 +140,7 @@ In a real orchestrator, call `finish` only when the job is done, because it drop
 | `-C`, `--dir <DIR>` | `.` | The checkout to serve |
 | `--socket <PATH>` | `.fairbanks/host.sock` in the checkout | The socket to bind. Each worker then needs [`FAIRBANKS_HOST_SOCKET`](#bind-a-slot-and-start-its-agent). |
 | `--paused` | off | Starts the host paused until you call `resume` |
-| `--deliverables <WORD>…` | all | What the host [works on](usage.md#choose-what-a-host-works-on), separated by commas |
+| `--deliverables <WORD>…` | what the job has, else all | What the host [works on](usage.md#choose-what-a-host-works-on), separated by commas |
 
 - Read the socket's path from the first line `serve` prints. A path too long for a Unix socket is bound elsewhere, and the printed path is the real one.
 - `serve` prints the path only after the socket is bound, so you can connect at once.
@@ -237,7 +237,7 @@ orchestrator = ["my-orchestrator", "ensure"]
 
 A session runs the launcher when it calls `start` with no `mode` and no host serves the job. A `start` that names a mode never runs it. The session does this:
 
-1. It runs the command with the checkout's path as the last argument. When `start` names deliverables, `--deliverables` and the words follow the path, so your launcher passes them to `serve`.
+1. It runs the command with the checkout's path as an argument. When `start` names deliverables, `--deliverables` and the words follow the path, so your launcher passes them to `serve`.
 2. It waits at most 30 seconds for the command to exit with code 0.
 3. It joins the host as a client, at `.fairbanks/host.sock` in the checkout. It tries for about 3 seconds, then `start` fails.
 

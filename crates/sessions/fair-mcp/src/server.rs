@@ -70,8 +70,13 @@ pub struct Carry {
 /// How a session held a host, as a restart carries it.
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 enum Hosting {
-    /// It served the host, in the mode it ran.
-    Served { paused: bool, mode: HostMode },
+    /// It served the host, in the mode it ran, on the deliverables it worked on.
+    Served {
+        paused: bool,
+        mode: HostMode,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        deliverables: Option<Active>,
+    },
     /// It joined the host another session serves.
     Joined,
 }
@@ -130,6 +135,7 @@ impl Carry {
                     hold: Hosting::Served {
                         paused: true,
                         mode: HostMode::InSession,
+                        deliverables: Active::try_from(vec!["design".to_owned()]).ok(),
                     },
                 },
                 CarriedHost {
@@ -140,6 +146,7 @@ impl Carry {
                     hold: Hosting::Served {
                         paused: false,
                         mode: HostMode::External,
+                        deliverables: None,
                     },
                 },
                 CarriedHost {
@@ -209,8 +216,8 @@ struct Hosted {
     after: Option<EventId>,
     service: Connection,
     holding: Holding,
-    /// The deliverables the host works on, all where none.
-    deliverables: Option<Active>,
+    /// The deliverables the host works on, all where the inner is none; none where the host did not say.
+    deliverables: Option<Option<Active>>,
 }
 
 impl Hosted {
@@ -240,7 +247,8 @@ impl Hosted {
 
     /// Whether `asked` names deliverables other than those the host works on.
     fn works_on_other(&self, asked: Option<&Active>) -> bool {
-        asked.is_some_and(|asked| self.deliverables.as_ref() != Some(asked))
+        (self.deliverables.as_ref())
+            .is_some_and(|has| asked.is_some_and(|asked| has.as_ref() != Some(asked)))
     }
 
     /// A client finished the host this session serves.
@@ -255,6 +263,7 @@ impl Hosted {
                 paused: (calls::Status {}.on(&self.service).answered())
                     .is_some_and(|status| status.slot.paused()),
                 mode: served.mode,
+                deliverables: self.deliverables.clone().flatten(),
             },
             Holding::Joined { .. } => Hosting::Joined,
         };
@@ -901,11 +910,17 @@ impl Server {
         let root = &Disk::resolved(&carried.reached.root)?.ok_or_else(gone)?;
         let mut last = Error::Host(CallRefused::ClaimHeld.into());
         for _ in 0..RECLAIM_TRIES {
-            let tried = match carried.hold {
-                Hosting::Served { paused, mode } => {
+            let tried = match &carried.hold {
+                Hosting::Served {
+                    paused,
+                    mode,
+                    deliverables,
+                } => {
+                    let (paused, mode) = (*paused, *mode);
+                    // A host that set its saved state aside has the choice from here alone.
                     let ask = StartAsk {
                         mode: Some(mode),
-                        deliverables: None,
+                        deliverables: deliverables.clone(),
                     };
                     self.claim(root, paused, ask, None)
                 }
@@ -1334,11 +1349,20 @@ impl Server {
                 }
             },
         };
-        let joined_here = (self.state().held.iter())
+        let held = (self.state().held.iter())
             .find(|held| held.root == root)
-            .map(|held| held.served().is_none());
-        if let Some(joined_here) = joined_here {
-            let started = || Outcome::said(&ServerTold::AlreadyStarted(JobHash::of(&root)), role);
+            .map(|held| {
+                let other = held.works_on_other(ask.deliverables.as_ref());
+                let has = held.deliverables.clone().flatten();
+                (held.served().is_none(), other, has)
+            });
+        if let Some((joined_here, other_deliverables, deliverables)) = held {
+            let told = ServerTold::AlreadyStarted {
+                job: JobHash::of(&root),
+                other_deliverables,
+                deliverables,
+            };
+            let started = || Outcome::said(&told, role);
             if !joined_here {
                 return started();
             }
@@ -1388,7 +1412,7 @@ impl Server {
                     root: root.to_path_buf(),
                     asked_mismatch: None,
                     other_deliverables: held.works_on_other(deliverables.as_ref()),
-                    deliverables: held.deliverables.clone(),
+                    deliverables: held.deliverables.clone().flatten(),
                 };
                 return Ok((held, told));
             }
@@ -1406,7 +1430,8 @@ impl Server {
                 let told = ServerTold::Orchestrated {
                     job: JobHash::of(root),
                     root: root.to_path_buf(),
-                    deliverables: held.deliverables.clone(),
+                    other_deliverables: held.works_on_other(deliverables.as_ref()),
+                    deliverables: held.deliverables.clone().flatten(),
                 };
                 return Ok((held, told));
             }
@@ -1515,7 +1540,7 @@ impl Server {
                 after,
                 service: Connection::Local(service, self.session.caller.clone()),
                 holding: Holding::Served(ServedHost { socket, mode }),
-                deliverables: deliverables.clone(),
+                deliverables: Some(deliverables.clone()),
             };
             let told = ServerTold::Started {
                 job: JobHash::of(root),
@@ -1536,7 +1561,7 @@ impl Server {
             root: root.to_path_buf(),
             asked_mismatch,
             other_deliverables: held.works_on_other(named.as_ref()),
-            deliverables: held.deliverables.clone(),
+            deliverables: held.deliverables.clone().flatten(),
         };
         Ok(Some((held, told)))
     }
@@ -1603,12 +1628,11 @@ impl Server {
 /// The host of `root` another session serves, joined through `client`, from its newest event.
 fn joined(root: &Resolved, client: HostClient) -> Hosted {
     let service = Connection::Socket(client);
-    let (mode, deliverables) = calls::Status {}
-        .on(&service)
-        .answered()
-        .map_or((HostMode::Background, None), |status| {
-            (status.mode, status.deliverables)
-        });
+    let status = calls::Status {}.on(&service).answered();
+    let mode = status
+        .as_ref()
+        .map_or(HostMode::Background, |status| status.mode);
+    let deliverables = status.map(|status| status.deliverables);
     let after = newest(&service);
     Hosted {
         root: root.clone(),

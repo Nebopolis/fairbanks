@@ -933,10 +933,7 @@ impl CheckOn {
             DeclaredChecks::Unread => &[],
         };
         let settled = |check: &&Declared| {
-            self.0.settles.as_ref().is_none_or(|keys| {
-                check.of.is_some_and(|of| keys.contains(&of))
-                    || check.targets.iter().any(|target| keys.contains(target))
-            })
+            (self.0.settles.as_ref()).is_none_or(|keys| keys.iter().any(|key| check.belongs(*key)))
         };
         let declared = (declared.iter()).filter(settled).map(|check| {
             self.asking(Asked::Declared {
@@ -980,7 +977,7 @@ impl CheckOn {
             DeclaredChecks::Unread => &[],
         };
         (declared.iter())
-            .filter(|check| check.of == Some(deliverable) || check.targets.contains(&deliverable))
+            .filter(|check| check.belongs(deliverable))
             .map(|check| {
                 self.asking(Asked::Declared {
                     declared: check.clone(),
@@ -1691,6 +1688,11 @@ pub fn declared_checks_for(
 }
 
 impl Declared {
+    /// Whether it is a check of `deliverable`: declared inside its scope, or aimed at what it ships.
+    fn belongs(&self, deliverable: NodeKey) -> bool {
+        self.of == Some(deliverable) || self.targets.contains(&deliverable)
+    }
+
     /// Builds a resolved check entry, mapping root-level checks (`of == None`) onto every deliverable whose shipped path falls under a path argument of the check.
     fn of(check: &DeclaredCheck, deliverables: &fair_lang::Deliverables) -> Declared {
         let mut targets = Vec::new();

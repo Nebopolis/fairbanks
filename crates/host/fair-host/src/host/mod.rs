@@ -419,7 +419,7 @@ fn deliverables_of(
 ) -> Result<Option<Active>, Error> {
     match asked {
         Some(asked) if ran && saved.as_ref() != Some(&asked) => Err(Error::from(
-            fair_protocol::CallRefused::DeliverablesRan(Active::said(saved.as_ref())),
+            fair_protocol::CallRefused::DeliverablesRan(saved),
         )),
         Some(asked) => Ok(Some(asked)),
         None => Ok(saved),
@@ -428,14 +428,17 @@ fn deliverables_of(
 
 /// Refuses a word of `active` that names nothing `engine` carries in the design at the tip of `repo`.
 fn named(engine: &Engine, repo: &Repository, active: &Active) -> Result<(), Error> {
+    if engine.kinds_alone(active) {
+        return Ok(());
+    }
     let tree = repo.at(&repo.head()?)?;
     match engine.unnamed(active, tree.at()?.design()) {
         None => Ok(()),
         Some(unnamed) => Err(Error::from(
             fair_protocol::CallRefused::NamesNoDeliverable {
                 word: unnamed.word,
-                kinds: unnamed.kinds.join(", "),
-                deliverables: unnamed.deliverables.join(", "),
+                kinds: unnamed.kinds,
+                deliverables: unnamed.deliverables,
             },
         )),
     }

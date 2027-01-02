@@ -1106,14 +1106,28 @@ impl StateRead<'_> {
         opened.extend(left.opened);
         let judged =
             crate::change::RowsJudged::of(&works, &rows, after_at.at(), answered.compared());
-        opened.extend((judged.unjudged.iter()).map(|node| unjudged_row(*node, &taken.from)));
+        // A node the layers of a left-out deliverable judge is not one no layer carries back.
+        let unjudged = match engine.active() {
+            None => judged.unjudged.clone(),
+            Some(_) => {
+                let whole = engine.whole();
+                let at = whole.read(after.at()?, found);
+                let works = Engine::works(&at)?;
+                crate::change::RowsJudged::of(&works, &rows, at.at(), answered.compared()).unjudged
+            }
+        };
+        opened.extend((unjudged.iter()).map(|node| unjudged_row(*node, &taken.from)));
         let back_rows = !rows.is_empty() && !judged.units.is_empty();
         let carry = design_changed(before_at.design(), after_at.at().design())
             || !rows.is_empty()
             || moves.has_moved()
             || triggers_writes(engine, &after_at, &works, &changed);
         let asks = EditOwes::of_follow(left.fresh, left.back, back_rows, carry);
-        let seen = engine.found_of(after_at.at().design(), || Some(design.clone()));
+        let seen = engine.found_of(
+            after_at.at().design(),
+            || after.at().ok(),
+            || Some(design.clone()),
+        );
         let shows = seen.as_ref().map_or(found, |seen| &seen.found);
         let alone = changed.iter().all(is_design_text);
         let same = left_same(

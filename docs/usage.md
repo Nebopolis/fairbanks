@@ -76,7 +76,7 @@ Run it with `fairbanks check test`. Words after the name are added to its comman
 
 `fairbanks checks` lists the name of each check, then a tab and the command it runs. Besides `design` and the checks a project declares, the list holds a docs check and a doctest check of each Cargo package the design ships, such as `cargo_doc_zhes04n6`. The docs check builds the pages of that package alone. It fails on a warning, and on a link in the docs that leads nowhere.
 
-A host runs every check in the list before its job settles. Run them in your CI too, so that a host never starts work on a fault that `main` already has.
+A host runs every check in the list before its job settles. A host [limited to some deliverables](#choose-what-a-host-works-on) runs only theirs. Run them in your CI too, so that a host never starts work on a fault that `main` already has.
 
 ### Check options
 
@@ -367,7 +367,7 @@ To answer an event with `fairbanks commit`, put the trailer `Fair-Answer: <event
 | `-C`, `--dir <DIR>` | `.` | The checkout to serve |
 | `--socket <PATH>` | `.fairbanks/host.sock` in the checkout | The socket to bind |
 | `--paused` | off | Starts the host paused until it is resumed |
-| `--deliverables <WORD>…` | all | The [deliverables](#choose-what-a-host-works-on) the host works on, separated by commas |
+| `--deliverables <WORD>…` | what the job has, else all | The [deliverables](#choose-what-a-host-works-on) the host works on, separated by commas |
 
 The [README](../README.md#what-it-does) introduces external orchestrators and the Claude Code plugin.
 
@@ -383,6 +383,8 @@ A host works on every deliverable your design declares. Name some when you start
 
 For example, `--deliverables design,page` works on the design and the documents and leaves the code alone.
 
+- A new crate is added to its workspace only by a host that also works on that `workspace`. Name both where your design declares one.
+- Removing a declaration from the design still removes what it shipped.
 - A `via` line on the top folder of the design has no word of its own. Name its kind.
 - A word that names nothing is refused at the start.
 - The job keeps its choice until it finishes. A later start that names none takes it. A start that names another set is refused.
@@ -477,7 +479,7 @@ CARGO_TERM_COLOR = "never"
 
 `fairbanks` reads one file whole: the checkout's, else the main checkout's, else the defaults. Two files are never merged. A key your worktree's file leaves out takes its default, not the main checkout's value.
 
-The plugin runs `orchestrator` when a session starts a job without naming a mode and no host serves that job. It adds the checkout's path as the last argument. When `start` names deliverables, it adds `--deliverables` and the words, separated by commas, after the path. The command must start a host on the checkout's `.fairbanks/host.sock` and exit with code 0 within 30 seconds, while the host keeps running.
+The plugin runs `orchestrator` when a session starts a job without naming a mode and no host serves that job. It adds the checkout's path as an argument. When `start` names deliverables, it then adds `--deliverables` and the words, separated by commas. The command must start a host on the checkout's `.fairbanks/host.sock` and exit with code 0 within 30 seconds, while the host keeps running.
 
 `orchestrator` is looked up on its own. The first file that sets it decides: the checkout's, the main checkout's, then your own `~/.config/fairbanks/local.toml`, which accepts no other key. An empty list in a checkout stops the search. A list whose first word is blank, such as `[""]`, is an error, and no wider file is tried. The environment variable `FAIRBANKS_ORCHESTRATOR` overrides all three. Write it as words split by spaces. A blank value turns the orchestrator off.
 

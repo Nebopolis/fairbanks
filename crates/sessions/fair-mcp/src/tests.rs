@@ -3382,3 +3382,64 @@ fn start_on_a_project_below_the_top_of_a_checkout_is_refused_and_starts_nothing(
     );
     assert!(!failed(&started[0]), "{:?}", started[0]);
 }
+
+#[test]
+fn a_second_start_and_a_launched_host_warn_of_other_deliverables() {
+    let (machine, root) = (Machine::new(), TempDir::repo());
+    let again = run(
+        machine.plugin("again", None),
+        root.path(),
+        &[
+            call(1, "start", r#"{"mode":"background"}"#),
+            call(2, "start", r#"{"deliverables":["page"]}"#),
+        ],
+    );
+    assert!(
+        text(&again[1]).contains(
+            "The host works on every deliverable, whatever deliverables this call names."
+        ),
+        "{}",
+        text(&again[1])
+    );
+
+    let (machine, root) = (Machine::new(), TempDir::repo());
+    let cfg = TempDir::new();
+    cfg.path()
+        .join("local.toml")
+        .write_whole(&Whole("orchestrator = [\"orch-bin\"]\n".to_owned()))
+        .unwrap();
+    // The launcher starts a host that works on everything, whatever it is told.
+    let fake = Arc::new(FakeService::default());
+    fake.set_mode(HostMode::External);
+    let root_path = root.path().to_path_buf();
+    let served = Arc::new(Mutex::new(None));
+    let served_for_script = Arc::clone(&served);
+    let runner = Arc::new(fair_os::Scripted::new(move |_run| {
+        *served_for_script.lock().unwrap() = Some(serve(&root_path, &fake));
+        Ok(fair_os::End::fake(
+            fair_os::By::Exit(fair_os::Exit::Code(0)),
+            fair_os::Printed::fake(fair_os::Emitted::empty(), fair_os::Emitted::empty()),
+        ))
+    }));
+    let plugin = Plugin::new(
+        Arc::new(FakeSession::new("sup-ignored".parse().ok(), None)),
+        machine.home().with_config(cfg.path().to_path_buf()),
+        Arc::clone(&machine.side) as Arc<dyn fair_protocol::HostSide>,
+        fair_base::OwnWords::words(&ARMS).widen(),
+    )
+    .with_swap(None)
+    .with_runner(runner as Arc<dyn fair_os::Runner>);
+    let launched = run(
+        plugin,
+        root.path(),
+        &[call(1, "start", r#"{"deliverables":["page"]}"#)],
+    );
+    drop(served);
+    assert!(
+        text(&launched[0]).contains(
+            "The host works on every deliverable, whatever deliverables this call names."
+        ),
+        "{}",
+        text(&launched[0])
+    );
+}

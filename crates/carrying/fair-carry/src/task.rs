@@ -4403,6 +4403,7 @@ impl StateRead<'_> {
                     let defer_docs = layer.layer().facts().defers_doc_lints;
                     let (mut heard, mut owed) = (Vec::new(), Vec::new());
                     let written = (deliverables.iter())
+                        .filter(|deliv| input_at.works_on(deliv.key))
                         .filter(|deliv| offered.keys().any(|path| deliv.entry().covers(path)));
                     for deliv in written {
                         let defer_deliv =
@@ -4650,7 +4651,9 @@ impl StateRead<'_> {
                         |take: &mut dyn FnMut(fair_run::CheckAsk), dirs: &mut Vec<RepoEntry>| {
                             let deliverables = input_at.at().design().deliverables();
                             for consumer in check_on.all_downstream_of(stage.deliverable) {
-                                if let Some(deliv) = deliverables.get(&consumer) {
+                                if input_at.works_on(consumer)
+                                    && let Some(deliv) = deliverables.get(&consumer)
+                                {
                                     dirs.push(deliv.entry().clone());
                                 }
                             }
@@ -4662,7 +4665,7 @@ impl StateRead<'_> {
                                         .stage_of(id, slot.tasks)
                                         .is_some_and(|s| s.deliverable == consumer)
                                 });
-                                if consumer_open {
+                                if consumer_open || !input_at.works_on(consumer) {
                                     continue;
                                 }
                                 take(ask);
@@ -4729,7 +4732,7 @@ impl StateRead<'_> {
                         }
                         let mut covered_open = false;
                         for deliv in deliverables.iter() {
-                            if deliv.key == stage.deliverable {
+                            if deliv.key == stage.deliverable || !input_at.works_on(deliv.key) {
                                 continue;
                             }
                             let diff_touches = handed.diff.keys().any(|p| deliv.entry().covers(p));

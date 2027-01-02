@@ -14,7 +14,7 @@ use crate::{Active, Error, EventId, HostLock, HostMode, HostSocket, Service};
 pub struct StartAsk {
     /// How it runs its tasks.
     pub mode: Option<HostMode>,
-    /// The deliverables it works on, all for a job that never ran.
+    /// The deliverables it works on: with none, those the job has, or all where it has none.
     pub deliverables: Option<Active>,
 }
 

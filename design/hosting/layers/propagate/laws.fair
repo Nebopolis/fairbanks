@@ -39,6 +39,13 @@ rule r_a_unit_that_still_stands_is_never_pruned must then (
     )
   )
 )
+rule r_what_no_stage_states_is_never_counted_as_carried must then (
+  ∀ r ∈ CarryRecord
+  · (
+    ∀ w ∈ Works
+    · ∀ at ∈ LayerUnit · lookup(w.stages, at.stage) = none ⇒ r.pruned(w).part(at) = r.part(at)
+  )
+)
 rule r_only_its_own_headers_read_as_a_record must then (
   ∀ h ∈ text?
   · (

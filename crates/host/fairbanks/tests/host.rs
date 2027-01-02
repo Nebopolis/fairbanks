@@ -11352,8 +11352,8 @@ fn a_start_refuses_a_word_that_names_nothing_and_a_job_keeps_the_deliverables_it
         panic!("{refused:?}");
     };
     assert_eq!(word, "no.such");
-    assert!(kinds.contains("code") && kinds.contains("page"), "{kinds}");
-    assert_eq!(deliverables, "notes_guide");
+    assert!(kinds.iter().any(|kind| kind == "page"), "{kinds:?}");
+    assert_eq!(deliverables, ["notes_guide"]);
     assert_eq!(branch(), "main", "a refused start starts nothing");
 
     let host = common::in_session_on(repo.path(), given(), &["page"]).unwrap();
@@ -11366,10 +11366,12 @@ fn a_start_refuses_a_word_that_names_nothing_and_a_job_keeps_the_deliverables_it
         given(),
         &["notes_guide"],
     ));
+    let CallRefused::DeliverablesRan(works) = &refused else {
+        panic!("{refused:?}");
+    };
     assert_eq!(
-        refused,
-        CallRefused::DeliverablesRan("page".to_owned()),
-        "{refused:?}"
+        works.as_ref().map(ToString::to_string),
+        Some("page".to_owned())
     );
     // A start that names none takes the job's own.
     let host = common::in_session(repo.path(), given()).unwrap();
@@ -11377,5 +11379,22 @@ fn a_start_refuses_a_word_that_names_nothing_and_a_job_keeps_the_deliverables_it
     assert_eq!(
         kept.map(|active| active.to_string()),
         Some("page".to_owned())
+    );
+}
+
+#[test]
+fn a_limited_host_asks_a_reader_for_an_edit_of_what_it_works_on() {
+    let (repo, host) = two_pages("limitedowned");
+    assert_eq!(carry_all(&host, "first\n"), (1, 1));
+    host.finish(common::MERGE).unwrap();
+    drop(host);
+
+    let host = common::in_session_on(repo.path(), given(), &["notes_guide"]).unwrap();
+    repo.write(PAGE, &page("by hand\n"));
+    common::commit_all(repo.path());
+    let next = host.step(calls::Step {}).unwrap().next;
+    assert!(
+        matches!(next, NextStep::Task { task: None, .. }),
+        "{next:?}"
     );
 }

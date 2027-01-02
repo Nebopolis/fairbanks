@@ -81,6 +81,16 @@ impl Active {
             || own_name(design, deliverable).is_some_and(|name| self.0.contains(&name))
     }
 
+    /// Whether every word is a kind of `kinds`, which no design has to be read for.
+    #[must_use]
+    pub fn kinds_alone(&self, kinds: &Kinds) -> bool {
+        (self.0.iter()).all(|word| {
+            kinds
+                .iter()
+                .any(|kind| kind.name().word().to_string() == *word)
+        })
+    }
+
     /// The first word that names no kind of `kinds` and no deliverable of `design`.
     #[must_use]
     pub fn unnamed(&self, kinds: &Kinds, design: &Design) -> Option<Unnamed> {

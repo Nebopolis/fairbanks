@@ -587,8 +587,9 @@ impl StateRead<'_> {
             };
             gaps = (run.as_ref())
                 .and_then(|run| run.findings().ok().map(|found| Gaps::of(found, heard)));
-            found = match repository.at(at)?.at() {
-                Ok(project) => engine.found_of(project.design(), || run),
+            let tree = repository.at(at)?;
+            found = match tree.at() {
+                Ok(project) => engine.found_of(project.design(), || tree.at().ok(), || run),
                 Err(_) => None,
             };
             if !failed.is_empty() {

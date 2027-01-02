@@ -135,7 +135,7 @@ impl LandBuilt {
                 let ours = works.0.paths_of(stage.deliverable);
                 let edits = ours.edits(parts.edits);
                 let written = ours.paths(&written);
-                let leftover = leftover_of(&self.record, &stage, works.0, parts.input)?;
+                let leftover = leftover_of(&self.record, &stage, works.0, landed_at, parts.input)?;
                 let mut facts = LandFacts::made((parts.change, parts.kind, before));
                 facts.written = &written;
                 facts.edits = &edits;
@@ -537,15 +537,19 @@ fn kind_of(ask: &Ask, owed: Option<&Cascade>) -> LandKind {
     }
 }
 
-/// Each output `record` says `stage` wrote that no unit of `works` writes any more, outside the stage's kept part.
+/// Each output `record` says `stage` wrote that no unit of `works` writes any more, outside the stage's kept part and what a deliverable the host of `at` leaves out ships.
 fn unwritten<'r>(
     record: &'r CarryRecord,
     stage: &'r Stage,
     works: &'r Works,
+    at: &'r Revision<'_>,
 ) -> impl Iterator<Item = (&'r RepoPath, &'r fair_propagate::CarriedOutput)> {
     let kept = stage.kept();
     (record.outputs().iter()).filter(move |(path, carried)| {
-        carried.by() == Some(stage) && kept.holds(path).is_none() && works.writers(path).is_empty()
+        carried.by() == Some(stage)
+            && kept.holds(path).is_none()
+            && works.writers(path).is_empty()
+            && !at.leaves(path)
     })
 }
 
@@ -611,10 +615,11 @@ fn leftover_of(
     record: &CarryRecord,
     stage: &Stage,
     works: &Works,
+    at: &Revision<'_>,
     input: &Snapshot<'_>,
 ) -> Result<BTreeSet<RepoPath>, CarryError> {
     let mut leftover = BTreeSet::new();
-    for (path, carried) in unwritten(record, stage, works) {
+    for (path, carried) in unwritten(record, stage, works, at) {
         if input.blob(path)?.as_ref() == Some(carried.blob()) {
             leftover.insert(path.clone());
         }
@@ -627,6 +632,7 @@ fn removals(
     change: ChangeId,
     landed: &Snapshot<'_>,
     works: &Works,
+    at: &Revision<'_>,
     record: &mut CarryRecord,
     noted: &mut Vec<Row>,
 ) -> Result<BTreeMap<Stage, Writes>, CarryError> {
@@ -643,7 +649,7 @@ fn removals(
             writes.insert(path, None);
         }
         let mut left = BTreeSet::new();
-        for (path, carried) in unwritten(record, &stage, works) {
+        for (path, carried) in unwritten(record, &stage, works, at) {
             match landed.blob(path)? {
                 Some(blob) if blob == *carried.blob() => {
                     writes.insert(path.clone(), None);
@@ -930,6 +936,7 @@ impl StateRead<'_> {
                                 change.id,
                                 &landed,
                                 &landed_works,
+                                &at,
                                 &mut record,
                                 &mut noted,
                             )?;

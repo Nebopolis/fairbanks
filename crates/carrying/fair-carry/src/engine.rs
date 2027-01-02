@@ -242,6 +242,18 @@ impl Engine {
         self.layers.in_use().active()
     }
 
+    /// The engine of a host that leaves nothing out, which answers what holds of the whole design.
+    #[must_use]
+    pub(crate) fn whole(&self) -> Engine {
+        self.clone().with_active(None)
+    }
+
+    /// Whether every word of `active` is a kind, which no design has to be read for.
+    #[must_use]
+    pub fn kinds_alone(&self, active: &crate::Active) -> bool {
+        active.kinds_alone(self.layers.in_use().language())
+    }
+
     /// The first word of `active` that names no kind and no deliverable of `design`.
     #[must_use]
     pub fn unnamed(&self, active: &crate::Active, design: &Design) -> Option<crate::Unnamed> {
@@ -271,9 +283,10 @@ impl Engine {
     }
 
     /// The findings of the design check `run` makes that the deliverables of `design` show, with the layers that show them: none at all, without calling `run`, where no deliverable holds a check code; `None` where the check gave no verdict, which leaves a snapshot as it was.
-    pub(crate) fn found_of(
+    pub(crate) fn found_of<'p>(
         &self,
         design: &Design,
+        at: impl FnOnce() -> Option<ProjectAt<'p>>,
         run: impl FnOnce() -> Option<DesignRun>,
     ) -> Option<Seen> {
         let layers = self.layers.in_use().layers_showing(design);
@@ -283,7 +296,11 @@ impl Engine {
                 layers,
             });
         }
-        let run = run()?;
+        // A page shows what the whole design's check finds, which `run` of a limited host is not.
+        let run = match self.active() {
+            None => run()?,
+            Some(_) => self.whole().design_check().check(at()?).ok()?,
+        };
         let found = Found::of(design, run.findings().ok()?);
         Some(Seen { found, layers })
     }
@@ -297,7 +314,7 @@ impl Engine {
         let at = folder.at()?;
         let found = if Found::asked_of(at.design(), parts) {
             // A check with no verdict leaves the page without findings.
-            let run = self.design_check().check(folder.at()?).ok();
+            let run = self.whole().design_check().check(folder.at()?).ok();
             let findings = run.as_ref().and_then(|run| run.findings().ok());
             findings.map(|findings| Found::of(at.design(), findings))
         } else {
@@ -467,7 +484,7 @@ impl Engine {
     ) -> Result<Rows, CarryError> {
         // What a limited host leaves out keeps its rows, so its recheck closes only what a full host would.
         if self.active().is_some() {
-            let whole = self.clone().with_active(None);
+            let whole = self.whole();
             let design = whole.design_check().check(repository.at(commit)?.at()?)?;
             return whole.recheck(repository, (commit, &design), open, found);
         }

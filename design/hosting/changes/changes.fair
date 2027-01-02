@@ -18,8 +18,8 @@ record Engine {
   active: Active? = none
 } where sets.distinct(layers)
   op with_active(self, active: Active?) → Engine = Engine { ...self, active }
-  op rechecking(self) → Engine = self.with_active(none)
-    rule a_recheck_reads_every_deliverable must then result.active = none
+  op whole(self) → Engine = self.with_active(none)
+    rule the_whole_engine_leaves_nothing_out must then result.active = none
 
 record CarryError { inner: Carried }
   provides Fails

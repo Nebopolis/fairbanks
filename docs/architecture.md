@@ -151,7 +151,7 @@ A design edit passes through eight steps, in this order:
 | `judged` | The layer accepts the result or sends it back with reasons. | A target, through `fair-layer` |
 | `checked` | The checks that the result owes run on it. When they pass, the task is accepted. | `fair-run` |
 | `landed` | The accepted results become a commit on the job branch. | `fair-carry`, `fair-project`, `fair-git` |
-| `settled` | No work is owed, and the design check and the declared checks have run on the tip. | `fair-carry`, `fair-run` |
+| `settled` | No work is owed, and the design check and the declared checks have run (on a host limited to some deliverables, only theirs) on the tip. | `fair-carry`, `fair-run` |
 
 The layer of accepted tests in `fair-target-verify` turns two steps round. Its checks run first, and it judges only a result that passes them. Any layer can also refuse a result after its checks pass.
 
