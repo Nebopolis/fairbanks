@@ -64,14 +64,25 @@ enum ClaimEvent =
 
 record ClaimFile {
   root: Resolved via unique,
-  phase: ClaimPhase via store.kept { in = claim_file },
-  file_lock: lock.lock via store.kept { in = claim_file },
-  holder: Pid via store.kept { in = claim_file },
+  phase: ClaimPhase,
+  file_lock: lock.lock,
+  holder: Pid,
   stored: Claimed? via store.kept { in = claim_file },
   ignore: text? via store.kept { in = ignore_file }
 }
 var claims: list[ClaimFile]
-  via store.kept { in = runtime_dir }
+
+fn phase_of(lock_state: lock.lock_state, stored: Claimed?) → ClaimPhase = (
+  match (lock_state = lock.lock_state.held, stored)
+  | (false, none) → ClaimPhase.unclaimed
+  | (false, _) → ClaimPhase.stale
+  | (true, @said) when said ≠ none ∧ said.restarting → ClaimPhase.restarting
+  | (true, _) → ClaimPhase.held
+)
+
+fn lock_released(state: lock.lock_state) → lock.lock_state = (
+  match state | lock.lock_state.held → lock.lock_state.stale | _ → state
+)
 
 machine claim_lifecycle over ClaimFile.phase on ClaimEvent initial unclaimed for c ∈ claims
   open on take { @taker, @written, @cleared }
@@ -295,6 +306,9 @@ rule a_claim_ends_with_its_holder_or_its_files for claim_lifecycle must when (
   phase ∈ ClaimPhase.locked
   ∧ (ClaimEvent.holder_dies ∨ ClaimEvent.holder_execs ∨ ClaimEvent.files_removed)
 ) then phase' ∈ ClaimPhase.open
+rule a_restart_reads_the_claim_from_disk for claim_lifecycle must when process.process_event.restarted then file_lock.state' ∈ { file_lock.state, lock_released(file_lock.state) } ∧ holder' := holder ∧ phase' := phase_of(file_lock.state', stored)
+rule a_restart_may_release_the_lock for claim_lifecycle may when process.process_event.restarted then file_lock.state' := lock_released(file_lock.state)
+rule a_crash_releases_the_holders_lock for claim_lifecycle must when process.process_event.crashed then file_lock.state' := lock_released(file_lock.state)
 rule a_restart_frees_the_checkout_while_its_record_stands for claim_lifecycle must when (
   phase = restarting ∧ holder_execs
 ) then file_lock.state' ∈ lock.lock_state.free ∧ stored' = stored
