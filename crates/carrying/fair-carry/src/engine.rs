@@ -264,18 +264,6 @@ impl Engine {
         Ok(Some(Engine::works(&whole.read(tree.at()?, found))?))
     }
 
-    /// Whether every word of `active` is a kind, which no design has to be read for.
-    #[must_use]
-    pub fn kinds_alone(&self, active: &crate::Active) -> bool {
-        active.kinds_alone(self.layers.in_use().language())
-    }
-
-    /// The first word of `active` that names no kind and no deliverable of `design`.
-    #[must_use]
-    pub fn unnamed(&self, active: &crate::Active, design: &Design) -> Option<crate::Unnamed> {
-        active.unnamed(self.layers.in_use().language(), design)
-    }
-
     /// The layers in use.
     pub(crate) fn layers(&self) -> &Layers {
         &self.layers

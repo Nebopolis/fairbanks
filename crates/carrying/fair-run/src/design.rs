@@ -191,7 +191,7 @@ impl DesignCheck {
     fn ran(&self, at: Result<ProjectAt<'_>, ProjectError>) -> Result<DesignRun, RunError> {
         let unnamed = at.as_ref().ok().and_then(|at| {
             let active = self.in_use.active()?;
-            let unnamed = active.unnamed(self.in_use.language(), at.design())?;
+            let unnamed = active.unnamed(at.design())?;
             Some(unnamed.word)
         });
         let read = match at.map_err(Unjoined::from).and_then(|at| self.join(at)) {

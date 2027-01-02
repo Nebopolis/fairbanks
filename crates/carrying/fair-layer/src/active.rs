@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::fmt;
 
 use fair_base::Word as _;
-use fair_lang::{Deliverable, Design, Kinds, PartKind};
+use fair_lang::{Deliverable, Design, PartKind};
 use serde::{Deserialize, Serialize};
 
 /// The deliverables a host works on: at least one word, each a kind of deliverable, the folder whose `via` line declares one, or the path of its named value.
@@ -22,14 +22,14 @@ impl fmt::Display for NoneNamed {
     }
 }
 
-/// A word that names no kind and no deliverable, with those there are.
+/// A word that names no deliverable of a design, with what the design declares.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Unnamed {
     /// The word.
     pub word: String,
-    /// The kinds there are.
+    /// The kinds of its deliverables.
     pub kinds: Vec<String>,
-    /// The deliverables the design declares, each as a word names it.
+    /// Its deliverables, each as a word names it alone.
     pub deliverables: Vec<String>,
 }
 
@@ -81,33 +81,23 @@ impl Active {
             || own_name(design, deliverable).is_some_and(|name| self.0.contains(&name))
     }
 
-    /// Whether every word is a kind of `kinds`, which no design has to be read for.
+    /// The first word that names no deliverable of `design`, by its kind or by its own name; none where a file of the design does not read, which may hold what a word names.
     #[must_use]
-    pub fn kinds_alone(&self, kinds: &Kinds) -> bool {
-        (self.0.iter()).all(|word| {
-            kinds
-                .iter()
-                .any(|kind| kind.name().word().to_string() == *word)
-        })
-    }
-
-    /// The first word that names no kind of `kinds` and no deliverable of `design`; none where a file of the design does not read, which may hold what a word names.
-    #[must_use]
-    pub fn unnamed(&self, kinds: &Kinds, design: &Design) -> Option<Unnamed> {
+    pub fn unnamed(&self, design: &Design) -> Option<Unnamed> {
         if !design.unread().is_empty() {
             return None;
         }
-        let kinds: Vec<String> = (kinds.iter())
-            .map(|kind| kind.name().word().to_string())
+        let kinds: BTreeSet<String> = (design.deliverables().iter())
+            .map(|deliverable| deliverable.kind.word().to_string())
             .collect();
         let deliverables: BTreeSet<String> = (design.deliverables().iter())
             .filter_map(|deliverable| own_name(design, deliverable))
             .collect();
         let word =
-            (self.0.iter()).find(|word| !kinds.contains(word) && !deliverables.contains(*word))?;
+            (self.0.iter()).find(|word| !kinds.contains(*word) && !deliverables.contains(*word))?;
         Some(Unnamed {
             word: word.clone(),
-            kinds,
+            kinds: kinds.into_iter().collect(),
             deliverables: deliverables.into_iter().collect(),
         })
     }

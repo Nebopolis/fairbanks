@@ -426,13 +426,10 @@ fn deliverables_of(
     }
 }
 
-/// Refuses a word of `active` that names nothing `engine` carries in the design at the tip of `repo`.
-fn named(engine: &Engine, repo: &Repository, active: &Active) -> Result<(), Error> {
-    if engine.kinds_alone(active) {
-        return Ok(());
-    }
+/// Refuses a word of `active` that names no deliverable of the design at the tip of `repo`.
+fn named(repo: &Repository, active: &Active) -> Result<(), Error> {
     let tree = repo.at(&repo.head()?)?;
-    match engine.unnamed(active, tree.at()?.design()) {
+    match active.unnamed(tree.at()?.design()) {
         None => Ok(()),
         Some(unnamed) => Err(Error::from(
             fair_protocol::CallRefused::NamesNoDeliverable {
@@ -629,7 +626,7 @@ impl Host {
         let started = crate::opening::start(&claim, &opening)?;
         let repo = started.repository;
         if let Some(active) = &named_now {
-            named(&jobs.engine, &repo, active)?;
+            named(&repo, active)?;
         }
         let branch = repo.writer(&claim)?.job_branch()?;
         crate::park::forget_hostless(&runtime);

@@ -208,13 +208,13 @@ pub enum CallRefused {
     ModeRan(HostMode),
     /// The job works on other deliverables than a start names: on these, all where none.
     DeliverablesRan(Option<crate::Active>),
-    /// A start names a word that is no kind of deliverable and no deliverable of the design.
+    /// A start names a word that names no deliverable of the design, by its kind or by its own name.
     NamesNoDeliverable {
         /// The word.
         word: String,
-        /// The kinds there are.
+        /// The kinds of the design's deliverables.
         kinds: Vec<String>,
-        /// The deliverables there are.
+        /// The design's deliverables that a word names alone.
         deliverables: Vec<String>,
     },
     /// The checkout refused, in the repository's words, with the call a person makes again once they act on it.
@@ -341,7 +341,7 @@ fair_base::words!(CallRefused: FindingCites {
     CallRefused::NestedProject { project, top } => [text(project.display()), " is a project below the top of ", text(top.display()), ", where only check design runs. Run another check from that top, or name its job"],
     CallRefused::ModeRan(mode) => ["the job ran ", text(mode), ". Start it that way, or finish it first"],
     CallRefused::DeliverablesRan(works) => ["the job works on ", text(crate::Active::said(works.as_ref())), ". Start it that way, or finish it first"],
-    CallRefused::NamesNoDeliverable { word, kinds, deliverables } => [text(word), " names no deliverable. The kinds are ", text(kinds.join(", ")), ", and the deliverables are ", text(deliverables.join(", "))],
+    CallRefused::NamesNoDeliverable { word, kinds, deliverables } => [text(word), " names no deliverable of this design. It declares deliverables of the kinds ", text(kinds.join(", ")), ", and these by name: ", text(deliverables.join(", "))],
     CallRefused::Checkout { said, again: None } => [then(said)],
     CallRefused::Checkout { said, again: Some(CallAgain::Start) } => [then(said), "\nThen call start again"],
     CallRefused::Checkout { said, again: Some(CallAgain::FinishOrDrop) } => [
