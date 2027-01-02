@@ -436,7 +436,7 @@ For example, `--deliverables design,page` works on the design and the documents 
 - A new crate is added to its workspace only by a host that also works on that `workspace`. Name both where your design declares one.
 - Removing a declaration from the design still removes what it shipped.
 - A `via` line on the top folder of the design has no word of its own. Name its kind.
-- A word that names nothing is refused at the start, also a kind that your design declares no deliverable of. To have the design itself questioned, it needs a [`deliver.design`](#a-design-that-workers-question-and-build-on).
+- A word that names nothing is refused at the start, also a kind that your design declares no deliverable of. To have the design itself questioned, it needs a [`deliver.design`](#a-design-that-workers-question-and-build-on). After you add one, run `fairbanks design fmt` and commit what it writes.
 - The job keeps its choice until it finishes. A later start that names none takes it. A start that names another set is refused.
 - What the host leaves out keeps its outputs and its record. The next host that has it still owes the work.
 - The host settles on the design check and on the declared checks of its deliverables. It also runs the checks that belong to no deliverable when it works on one whose work runs checks, such as `code`. Its design check reads the findings of its deliverables alone and says so.
