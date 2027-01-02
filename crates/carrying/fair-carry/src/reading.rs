@@ -1107,14 +1107,13 @@ impl StateRead<'_> {
         let judged =
             crate::change::RowsJudged::of(&works, &rows, after_at.at(), answered.compared());
         // A node the layers of a left-out deliverable judge is not one no layer carries back.
-        let unjudged = match engine.active() {
-            None => judged.unjudged.clone(),
-            Some(_) => {
-                let whole = engine.whole();
-                let at = whole.read(after.at()?, found);
-                let works = Engine::works(&at)?;
-                crate::change::RowsJudged::of(&works, &rows, at.at(), answered.compared()).unjudged
-            }
+        let unjudged = if engine.active().is_none() {
+            judged.unjudged.clone()
+        } else {
+            let whole = engine.whole();
+            let at = whole.read(after.at()?, found);
+            let works = Engine::works(&at)?;
+            crate::change::RowsJudged::of(&works, &rows, at.at(), answered.compared()).unjudged
         };
         opened.extend((unjudged.iter()).map(|node| unjudged_row(*node, &taken.from)));
         let back_rows = !rows.is_empty() && !judged.units.is_empty();
