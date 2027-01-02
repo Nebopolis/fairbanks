@@ -150,7 +150,7 @@ compared queue.capacity with its code
 | `show DIR NODE` | Prints a node with its id and attributes. |
 | `refs DIR NODE` | Lists every place that names the node. |
 | `trace DIR NODE` | Follows a node from intent to rule, code, test and evidence, and marks each break. |
-| `facts DIR NODE` | Prints what the tied code says at each of the node's ties. |
+| `facts DIR NODE` | Prints the file, the line and what the code says at each of the node's ties. |
 | `interface DIR FOLDER` | Lists what a folder exports. |
 | `render_interface DIR FOLDER...` | Prints the exports of folders as one view. |
 | `grants DIR COMPONENT` | Lists the operations a component may call. |
@@ -358,7 +358,7 @@ fairbanks scratch new idea ~/code/app ~/code/lib --about "Can the queue drop a l
 
 The name of a codebase is the last step of its origin's address without `.git`, or else the name of its main checkout's folder. A character that a design name cannot hold is written `_` in the design. The submodule is at the commit `origin/HEAD` names, or else the tip of the default branch. This needs no network. A design that does not read is left out of the imports, and the command says why. The imports name absolute paths, so a worker's worktree reads them.
 
-Two limits follow from the submodules. A worker's worktree holds `code/NAME` as an empty folder, so a worker reads the design of a codebase and not its files. Each submodule borrows its objects from the repository it was cloned from, so moving or deleting that repository breaks it.
+A worker's worktree holds the files of each submodule at the commit it is pinned to, so a worker reads the code that a node is tied to. What a worker changes there is dropped. Each submodule borrows its objects from the repository it was cloned from, so moving or deleting that repository breaks it.
 
 Then check it with `fairbanks check -C <DIR> design`, and run a host on it with `fairbanks serve` or `start`, as on any project.
 

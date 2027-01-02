@@ -122,7 +122,7 @@ pub(crate) fn reach(
 }
 
 /// The repository of the submodule whose link at `link` in the top tree `top` of `repo` pins `commit`, with that commit's tree; `None` where no repository here holds the commit, as when the submodule is not initialized. Its repository is under the superproject's `modules`, or, for one git did not absorb, at its checkout.
-fn linked(
+pub(crate) fn linked(
     repo: &gix::Repository,
     top: &TreeId,
     link: &BStr,

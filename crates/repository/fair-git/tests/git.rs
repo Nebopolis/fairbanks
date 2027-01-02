@@ -1456,6 +1456,80 @@ fn a_land_and_its_undo_move_a_submodules_link() {
 }
 
 #[test]
+fn a_worktree_holds_the_files_its_submodule_is_pinned_at_and_each_reset_puts_them_back() {
+    let sub = repo(&[("s.txt", "one\n"), ("d/t.txt", "one\n")]);
+    let dir = repo(&[("a.txt", "a\n")]);
+    let from = sub.path().display().to_string();
+    let add = ["-c", "protocol.file.allow=always", "submodule", "--quiet"];
+    git(
+        dir.path(),
+        &[&add[..], &["add", &from, "code/sub"]].concat(),
+    );
+    git(dir.path(), &["commit", "-q", "-m", "One"]);
+    let writer = writer(dir.path());
+    let (head, job) = (at(&writer, "HEAD"), branch("job"));
+    let beside = fair_os::Scratch::new().unwrap();
+    let made = beside.path().join("job");
+    let code = made.join("code/sub");
+    let whole = |path: &Path, said: &str| {
+        fair_os::WholeFile::write_whole(path, &Whole(said.to_owned())).unwrap();
+    };
+    let holds = |said: &str| {
+        for file in ["s.txt", "d/t.txt"] {
+            assert_eq!(text(&code.join(file)), said);
+        }
+        assert_eq!(Disk::list(&code).unwrap().unwrap().len(), 2);
+        assert_eq!(git(&made, &["status", "--porcelain"]), "");
+    };
+    writer.reset_worktree(&made, &job, &head, &[]).unwrap();
+    holds("one\n");
+
+    // What a worker leaves there is no edit of the project, and the next reset drops it.
+    whole(&code.join("s.txt"), "mine\n");
+    whole(&code.join("new.txt"), "mine\n");
+    Disk::remove_file(&code.join("d/t.txt")).unwrap();
+    assert_eq!(git(&made, &["status", "--porcelain"]), "");
+    writer.reset_worktree(&made, &job, &head, &[]).unwrap();
+    holds("one\n");
+
+    // A link out of the worktree, in place of the folder or of the one above it, is no way out.
+    let outside = beside.path().join("outside");
+    Disk::make_dir(&outside.join("sub")).unwrap();
+    whole(&outside.join("sub/keep.txt"), "keep\n");
+    for (at, to) in [
+        (&code, outside.join("sub")),
+        (&made.join("code"), outside.clone()),
+    ] {
+        Disk::remove_dir(at).unwrap();
+        Disk::link(at, &to).unwrap();
+        writer.reset_worktree(&made, &job, &head, &[]).unwrap();
+        holds("one\n");
+        assert_eq!(text(&outside.join("sub/keep.txt")), "keep\n");
+        assert_eq!(Disk::list(&outside.join("sub")).unwrap().unwrap().len(), 1);
+    }
+
+    // The link moves to a commit of the submodule's repository, then to one that no repository here holds.
+    let second = commit(
+        &dir.path().join("code/sub"),
+        &[("s.txt", "two\n"), ("d/t.txt", "two\n")],
+        "Two",
+    );
+    git(dir.path(), &["commit", "-q", "-a", "-m", "Two"]);
+    let onto = at(&writer, "HEAD");
+    writer.reset_worktree(&made, &job, &onto, &[]).unwrap();
+    holds("two\n");
+    let entry = format!("160000,{},code/sub", "1".repeat(second.to_string().len()));
+    git(dir.path(), &["update-index", "--cacheinfo", &entry]);
+    git(dir.path(), &["commit", "-q", "-m", "Gone"]);
+    let gone = at(&writer, "HEAD");
+    writer.reset_worktree(&made, &job, &gone, &[]).unwrap();
+    assert_eq!(Disk::list(&code).unwrap().unwrap().len(), 0);
+
+    writer.remove_worktree(&made, &job).unwrap();
+    assert!(!Disk::exists(&made));
+}
+
+#[test]
 fn a_land_that_lost_a_race_leaves_a_file_staged_as_the_change_and_edited_after() {
     let dir = repo(&[("back.txt", "a\n"), ("more.txt", "a\n")]);
     let writer = writer(dir.path());

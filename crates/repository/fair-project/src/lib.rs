@@ -1106,7 +1106,7 @@ pub(crate) enum ToolOp {
         /// The folder, or a dot for the design folder itself.
         folder: NamedScope,
     },
-    /// What the code readers find at each of the node's code ties.
+    /// What the code readers find at each of the node's code ties, and in which file and line.
     Facts {
         /// The node.
         node: NodeName,
@@ -1538,6 +1538,8 @@ pub(crate) struct TieLine {
 pub(crate) struct Fact {
     /// The row's link.
     pub(crate) link: fair_ties::Link,
+    /// The path of its file in the repository, with the line of its item where it has one.
+    pub(crate) place: Option<String>,
     /// What it states.
     pub(crate) facts: fair_ties::CodeFacts,
 }

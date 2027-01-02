@@ -6,10 +6,12 @@ use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
 use fair_os::{Disk, WholeFile as _};
+use gix::bstr::ByteSlice as _;
 
 use crate::form::Written;
+use crate::gitlink::linked;
 use crate::objects::ref_commit;
-use crate::run::GitRun;
+use crate::run::{GitRun, run_beside};
 use crate::store::{Repo, failed};
 use crate::walk::Walk;
 use crate::{Cause, Git, GitError, GitWriter, PathRule, RefName};
@@ -61,7 +63,7 @@ fn line(head: &str, path: &Path) -> Result<Vec<u8>, GitError> {
 const EVERY_FILE: [&str; 2] = ["-c", "core.sparseCheckout=false"];
 
 impl GitWriter {
-    /// Makes `dir` a worktree on `branch` at `commit` with each of its files, adding or resetting it; ignored files stay but for those `local` names.
+    /// Makes `dir` a worktree on `branch` at `commit` with each of its files and those of its submodules, adding or resetting it; ignored files stay but for those `local` names.
     ///
     /// # Errors
     /// When another claim is held on the worktree, or git or a removal fails.
@@ -73,6 +75,18 @@ impl GitWriter {
         local: &[PathRule],
     ) -> Result<(), GitError> {
         self.reaches(dir)?;
+        self.write_worktree(dir, branch, commit, local)?;
+        self.fill_submodules(dir, commit)
+    }
+
+    /// [`GitWriter::reset_worktree`], with the folder of each submodule as git leaves it.
+    fn write_worktree(
+        &self,
+        dir: &Path,
+        branch: &BranchName,
+        commit: &CommitId,
+        local: &[PathRule],
+    ) -> Result<(), GitError> {
         let commit = commit.to_string();
         let [set, every_file] = EVERY_FILE;
         if Disk::exists(&dir.join(".git")) {
@@ -107,6 +121,56 @@ impl GitWriter {
             commit.as_ref(),
         ];
         self.local().run(&args)?;
+        Ok(())
+    }
+
+    /// Writes into the folder of each submodule of the worktree at `dir`, which git leaves empty there, the files of the commit that `commit` pins it at, and nothing else; the folder of one that no repository here holds stays empty. The folder gets no git directory, so git in the worktree shows no edit of it.
+    fn fill_submodules(&self, dir: &Path, commit: &CommitId) -> Result<(), GitError> {
+        let made = self.checkout(dir)?;
+        let links: Vec<_> = {
+            let index = (made.local().index_or_empty()).map_err(failed("read the index"))?;
+            (index.entries().iter())
+                .filter(|entry| entry.mode == gix::index::entry::Mode::COMMIT)
+                .map(|entry| (entry.path(&index).to_owned(), entry.id))
+                .collect()
+        };
+        let top = self.tree_of(commit)?;
+        let repo = self.local();
+        for (link, pinned) in links {
+            let at = gix::path::from_bstr(link.as_bstr()).map_err(failed("name a submodule"))?;
+            let folder = made.root().join(&at);
+            Disk::ensure_no_symlink_components(made.root(), &folder)?;
+            let index = sidecar_path(&made.git_dir().join("filled").join(&at), ".index");
+            if let Some((held, tree)) = linked(&repo, &top, link.as_bstr(), pinned)? {
+                self.fill(&folder, &Disk::real(held.git_dir()), &tree, &index)?;
+            } else {
+                Disk::remove_dir(&folder)?;
+                Disk::remove_file(&index)?;
+                create_dir(&folder)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Brings the folder `dir` to the files of `tree`, of the repository whose git directory is `of`, by the index file `index`.
+    fn fill(&self, dir: &Path, of: &Path, tree: &TreeId, index: &Path) -> Result<(), GitError> {
+        create_dir(dir)?;
+        if let Some(beside) = index.parent() {
+            create_dir(beside)?;
+        }
+        remove_lock(index)?;
+        let (mut git_dir, mut work_tree) =
+            (OsString::from("--git-dir="), OsString::from("--work-tree="));
+        git_dir.push(of);
+        work_tree.push(dir);
+        let (tree, [set, every_file]) = (tree.to_string(), EVERY_FILE);
+        let read = ["read-tree", "--reset", "-u", tree.as_str()];
+        for args in [&read[..], &["clean", "--quiet", "-ffdx"]] {
+            let mut run: Vec<&OsStr> =
+                vec![set.as_ref(), every_file.as_ref(), &git_dir, &work_tree];
+            run.extend(args.iter().map(OsStr::new));
+            run_beside(GitRun::new(dir, &run).on_index(index), &self.caller)?;
+        }
         Ok(())
     }
 

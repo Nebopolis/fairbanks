@@ -526,9 +526,9 @@ fn holds_commit_at(git: Git, dir: path, commit: CommitId, local: list[PathRule])
   match lookup(git.repo.linked, dir)
   | none → false
   | @files → (
-    ∀ p ∈ sets.keys(files) ∪ sets.keys(held_files(git.repo, tree_of_commit(git.repo, commit)))
+    ∀ p ∈ sets.keys(files) ∪ sets.keys(worktree_files(git.repo, tree_of_commit(git.repo, commit)))
     · (
-      match lookup(held_files(git.repo, tree_of_commit(git.repo, commit)), p)
+      match lookup(worktree_files(git.repo, tree_of_commit(git.repo, commit)), p)
       | none → (
         p ∈ git.repo.ignored
         ∨ (

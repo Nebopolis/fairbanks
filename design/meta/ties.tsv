@@ -3698,7 +3698,10 @@
 8f546p9y	8jcq4knb:src/scope.rs	ChangeScope::of	carries	worker	61565c35.42c01911
 8f72ycg8	w79wcdya:src/run.rs	Repo::run	carries	worker	bf7aa119.b0e44e6a
 8f72ycg8	w79wcdya:src/run.rs	Repo::run_as	carries	worker	bf7aa119.2d2f0a6c
+8f72ycg8	w79wcdya:src/run.rs	command_of	carries	worker
 8f72ycg8	w79wcdya:src/run.rs	ended	carries	worker	bf7aa119.e45773d8
+8f72ycg8	w79wcdya:src/run.rs	finish	carries	worker
+8f72ycg8	w79wcdya:src/run.rs	run_beside	carries	worker
 8f72ycg8	w79wcdya:src/run.rs	run_in	carries	worker	bf7aa119.fe0a1160
 8f8yeeg7	tnxt17yg:src/pass.rs	comparisons	carries	worker	0568c3d1.3e1777d4
 8fd767h5	8jcq4knb:src/krate.rs	Crate::is_placed_node	carries	worker	c4dad093.5a3f4cd3
@@ -9867,8 +9870,12 @@ pnj442xk	8dwepmsg:src/role.rs	impl FromStr for TieRole	carries	worker	0f6eff24.8
 pnj442xk	8dwepmsg:tests/ties/format.rs	roles_places_stamps_and_verifies_shape	tests	worker	0f6eff24.51c8dcef	relied_on [branch:language.ties.role_word@0.0 branch:language.ties.role_word@0.1 branch:language.ties.role_word@0.2 branch:language.ties.role_word@0.3 branch:language.ties.role_word@0.4 branch:language.ties.role_word@0.5]: TieRole::TIED matches carries/tests/none, every role and Stamp round-trips its word, Place::in_role separates headings from deliverable paths, and verifies ties return no node_code_at and do not hold the node while carries matches only its own file
 pnqy1aaz	8jcq4knb:src/krate.rs	MAX_OVERFLOW_POINTERS	carries	worker	e853fb7f.c384a1c3
 pp66dnt7	w79wcdya:src/worktrees.rs	EVERY_FILE	carries	worker	3d6636b8.381282f5
+pp66dnt7	w79wcdya:src/worktrees.rs	GitWriter::fill	carries	worker
+pp66dnt7	w79wcdya:src/worktrees.rs	GitWriter::fill_submodules	carries	worker
+pp66dnt7	w79wcdya:src/worktrees.rs	GitWriter::write_worktree	carries	worker
 pp66dnt7	w79wcdya:src/worktrees.rs	remove_args	carries	worker	3d6636b8.47c68f00
 pp66dnt7	w79wcdya:tests/git.rs	a_worktree_and_a_check_checkout_hold_the_files_a_sparse_checkout_leaves_out	tests	worker	3d6636b8.efb68e8d
+pp66dnt7	w79wcdya:tests/git.rs	a_worktree_holds_the_files_its_submodule_is_pinned_at_and_each_reset_puts_them_back	tests	worker
 pp66dnt7	w79wcdya:tests/git.rs	a_worktree_whose_folder_went_is_made_again_and_another_lost_one_keeps_its_entry	tests	worker	3d6636b8.2ff9521c
 ppcb0ma7	ymc2c4be:src/placed.rs	<PlacedSnapshots as Print>::print	carries	worker	cf953f91.86e86993
 ppcb0ma7	ymc2c4be:src/placed.rs	COLUMNS	carries	worker	cf953f91.2965075a
@@ -11049,6 +11056,7 @@ s4sbxbab	069ydpwm:src/reader/read.rs	ReadItem::code	carries	worker	6a19b98a.2efc
 s4sbxbab	069ydpwm:src/reader/read.rs	ReadItem::key	carries	worker	6a19b98a.a8e4aff7
 s4sbxbab	069ydpwm:src/reader/read.rs	ReadItem::line	carries	worker	6a19b98a.6c445b81
 s4sbxbab	069ydpwm:src/reader/read.rs	ReadItem::name	carries	worker	6a19b98a.a173e521
+s4zfx9rb	w79wcdya:src/worktrees.rs	GitWriter::fill_submodules	carries	worker
 s53j39pt	mcc138rk:src/plan.rs	Plan::reads_of	carries	worker	6e8d263e.40f6ac87
 s55whk22	g2evpbnd:src/accepted/wiring.rs	<Wiring as Transform<Vec<Wired>>>::run	carries	worker	193a57a1.a100c04e
 s55whk22	g2evpbnd:src/accepted/wiring.rs	LISTING_HEAD	carries	worker	193a57a1.3f79eb31
