@@ -527,25 +527,27 @@ fn below_import(nodes: map[Name, MadeNode]) → set[Head] = (
   | false → {}
 )
 
-const below_folder: FolderPath = FolderPath { steps = ["std", "world"] }
+const below_folder: FolderPath = StdModule.path(StdModule.world)
 
 fn is_marked_below(form: MadeForm) → bool = (
   match form | MadeForm.record_ { @below, etc } → below | _ → false
 )
 
-fn may_mark(r: Reading, folder: FolderPath) → bool = (
-  below_module ∉ held_in(r, folder) ∪ held_in(r, FolderPath { steps = [] })
+fn may_import_std(r: Reading, folder: FolderPath, module: StdModule) → bool = (
+  module.name() ∉ held_in(r, folder) ∪ held_in(r, FolderPath { steps = [] })
   ∧ (
     ∀ dir ∈ sets.keys(r.packages)
     · (
       package_folder(r, dir) = folder
       ⇒ (
-        ∀ used ∈ package_imports(r, dir) ∖ { below_folder }
-        · nth(used.steps, length(used.steps) - 1) ≠ below_module.text
+        ∀ used ∈ package_imports(r, dir) ∖ (each m ∈ StdModule · m.path())
+        · nth(used.steps, length(used.steps) - 1) ≠ module.name().text
       )
     )
   )
 )
+
+fn may_mark(r: Reading, folder: FolderPath) → bool = may_import_std(r, folder, StdModule.world)
 
 fn package_imports(r: Reading, dir: RepoDir) → set[FolderPath] = (
   match lookup(r.packages, dir)

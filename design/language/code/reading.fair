@@ -57,15 +57,6 @@ fn latest_first(held: list[Kept], newest: Kept) → list[Kept] = take(
 fn held_at(kept: map[RepoPath, list[Kept]], path: RepoPath) → list[Kept] = (
   match lookup(kept, path) | none → [] | @held → held
 )
-fn kept_at(
-  kept: map[RepoPath, list[Kept]],
-  path: RepoPath,
-  held: list[Kept],
-  after: map[RepoPath, list[Kept]]
-) → bool = (
-  held_at(after, path) = held
-  ∧ (∀ other ∈ RepoPath · other ≠ path ⇒ held_at(after, other) = held_at(kept, other))
-)
 
 pub opaque record ReadFiles {
   kept: map[RepoPath, list[Kept]] = {},
