@@ -203,6 +203,17 @@ A host on a project that fairbanks carries works on all its deliverables: it tak
 
 `start` takes `deliverables`, which limits a host to those you name. Use it to have a project's own design questioned or extended while its code waits, on a branch of that project: `deliverables = ["design"]`. Without the tools, run `headhouse fairbanks ensure CHECKOUT --deliverables design`. The job keeps this choice until `finish`, also when a later start names none. What it leaves out is still there and still owed, so once you have finished it, a host without the limit takes that up from the same branch. Use it also in a project whose code no host should write yet.
 
+The project's design must declare that it is questioned and built on. When nothing in it does, `start` refuses the word `design` and names the deliverables that the design has. Add this at the top of `design/project.fair` on that branch, and commit it before you start the host:
+
+```
+via deliver.design {
+  path = "..",
+  about = "How the service takes, keeps and answers requests, for whoever changes it."
+}
+```
+
+Write `about` for this project, since each worker is told it.
+
 ## Finished
 
 A model is finished when it shows the trouble, every other way to the same trouble, and a change after which none of them happens, and when the three checks leave nothing open. Keep it small enough to hold in mind: a few machines on one or two pages.
