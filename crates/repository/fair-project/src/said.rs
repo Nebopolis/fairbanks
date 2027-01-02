@@ -46,9 +46,6 @@ pub(crate) enum ToolAnswer {
     /// A part of the language reference.
     #[is(built = "pub(crate)")]
     Reference(fair_lang::ReferencePart),
-    /// What each budgeted command reads, as a table or a list of objects.
-    #[is(built = "pub(crate)")]
-    Costs(fair_lang::Costs),
     /// What a `tie` or an `untie` did.
     #[is(built = "pub(crate)")]
     Tied(TiesChanged),
@@ -309,7 +306,6 @@ impl ToolSaid {
                 (candidates.iter()).all(|candidate| candidate.as_ref().is_ok_and(Overlay::stands))
             }
             ToolAnswer::Reference(_)
-            | ToolAnswer::Costs(_)
             | ToolAnswer::Tied(_)
             | ToolAnswer::Confirmed(_)
             | ToolAnswer::Stale(_) => true,
@@ -376,7 +372,6 @@ impl fmt::Display for AnswerSide<'_> {
                 writeln!(f)
             }
             ToolAnswer::Reference(text) => writeln!(f, "{}", text.to_string().trim_end()),
-            ToolAnswer::Costs(costs) => write!(f, "{costs}"),
             ToolAnswer::Tied(changed) => write!(f, "{changed}"),
             ToolAnswer::Confirmed(confirmed) => write!(f, "{confirmed}"),
             ToolAnswer::Stale(stale) => write!(f, "{stale}"),
@@ -422,7 +417,6 @@ impl fmt::Display for RefusalSide<'_> {
             | ToolAnswer::Reached(_)
             | ToolAnswer::Compared(_)
             | ToolAnswer::Reference(_)
-            | ToolAnswer::Costs(_)
             | ToolAnswer::Tied(_)
             | ToolAnswer::Confirmed(_)
             | ToolAnswer::Stale(_)

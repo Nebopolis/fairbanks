@@ -32,8 +32,6 @@ pub(crate) enum CodeFinding {
     ProseLogic,
     #[codes(code = "unused_export", severity = Warning)]
     UnusedExport,
-    #[codes(code = "duplicate_store", severity = Error)]
-    DuplicateStore,
     #[codes(code = "param", severity = Error)]
     Param,
     #[codes(code = "duplicate_carry", severity = Error)]

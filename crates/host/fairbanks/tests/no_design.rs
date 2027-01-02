@@ -406,7 +406,6 @@ fn a_name_that_stands_in_a_file_left_out_is_refused_with_that_file() {
     for args in [
         &["design", "surface", "design", "--deliverable", "two"][..],
         &["design", "audit", "design", "--crate", "two"],
-        &["design", "view", "design", "two", "Cargo.toml"],
     ] {
         let (passed, printed) = run(args, &real);
         assert!(

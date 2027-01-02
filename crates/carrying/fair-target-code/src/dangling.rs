@@ -837,7 +837,6 @@ record DemoEnv {{ tag: int }}\n  provides DemoApi\n    op greet = prose_only(inp
             "code.disconnected",
             "code.prose_logic",
             "code.unused_export",
-            "code.duplicate_store",
         ] {
             assert!(
                 codes.iter().any(|c| c == expected),
@@ -851,7 +850,6 @@ record DemoEnv {{ tag: int }}\n  provides DemoApi\n    op greet = prose_only(inp
             "code.disconnected",
             "code.prose_logic",
             "code.unused_export",
-            "code.duplicate_store",
         ] {
             assert!(
                 !codes.iter().any(|c| c == forbidden),

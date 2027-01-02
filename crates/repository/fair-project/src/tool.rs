@@ -317,13 +317,6 @@ impl ProjectAt<'_> {
                 list: *list,
             }),
             ToolOp::Untyped { list } => design(Query::Untyped { list: *list }),
-            ToolOp::Costs { scope } => Asked::Costs(
-                scope
-                    .as_ref()
-                    .map(|scope| self.region(scope))
-                    .transpose()?
-                    .flatten(),
-            ),
             ToolOp::Diff { after } => design(Query::Diff(load_design(after, opening)?)),
             ToolOp::Same { base } => Asked::Same(base.clone()),
             ToolOp::Open => design(Query::Open),
@@ -743,7 +736,6 @@ impl Folder {
                     .collect(),
             ),
             Asked::Reference(topic) => opening.reference(topic.as_ref()),
-            Asked::Costs(region) => ToolSaid::costs(design.costs(region.as_ref())),
             Asked::Outline(asked) => {
                 let parts = asked.iter().map(|(part, _)| part.clone()).collect();
                 match outlines.outlines(self, &parts) {

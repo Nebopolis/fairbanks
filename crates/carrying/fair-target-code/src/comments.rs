@@ -1,10 +1,10 @@
 //! Deterministic filtered comment dossier builder and three-case comment strip helper.
 //!
-//! Feeds the post-code `comments` layer from five sources without running an LLM:
+//! Feeds the post-code `comments` layer from four sources without running an LLM:
 //! the `.fair` design and `meta/ties.tsv` ties, the prover ledger (distinguishing
-//! facts of the outside world and undecided obligations), the abstract `.fair` cost
-//! analyzer, overlapping `deliver.page` documentation vocabulary, and quarantined
-//! untrusted hints harvested from stripped inline comments.
+//! facts of the outside world and undecided obligations), overlapping `deliver.page`
+//! documentation vocabulary, and quarantined untrusted hints harvested from stripped
+//! inline comments.
 
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -40,8 +40,6 @@ pub(crate) const COMMENTS_ROOM: usize = 6_000;
 const MAX_PAGE_OUTLINE_BYTES: usize = 8_000;
 /// Maximum number of stripped inline comment hints listed before summarizing overflow.
 const MAX_STRIPPED_HINTS: usize = 120;
-/// Prominent disclaimer keeping abstract `.fair` cost growth separate from Rust container Big-O.
-const ABSTRACT_COST_DISCLAIMER: &str = "Abstract `.fair` model row-count growth ONLY — NOT Rust container Big-O (`BTreeMap`, `HashMap`, `Vec`). Never claim Rust Big-O complexity from these rows.";
 /// Leading marker text for skeleton-seeded stubs that must not be harvested as a hint.
 const SKELETON_STUB_TEXT: &str = "fair-skeleton-stub";
 
@@ -96,8 +94,7 @@ pub(crate) struct StrippedCrate {
 /// Deterministically built `dossier.md` and per-module content digests for staleness keying.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct BuiltDossier {
-    /// Complete filtered Markdown dossier (`## 1. Attention map`, `## 2. Must check`,
-    /// `## 3. Reference only`).
+    /// Complete filtered Markdown dossier (`## 1. Attention map`, `## 2. Must check`).
     pub(crate) markdown: String,
     /// Deterministic dossier digest per `src/` module so `comments` can key each unit on
     /// `(production_digest(file), dossier_digest(file))`.
@@ -1180,6 +1177,8 @@ fn is_boundary_via(name: &str) -> bool {
             | "fact"
             | "wire"
             | "wire_name"
+            | "wire.wire"
+            | "wire.wire_name"
             | "store.file"
     ) || name.starts_with("clock.")
 }
@@ -1191,19 +1190,6 @@ struct ClassifiedItem {
     is_public: bool,
     tier1: Vec<String>,
     tier2: Vec<String>,
-}
-
-/// Owned snapshot of one crate-scoped `CostEntry` for rendering and per-file digesting.
-struct ScopedCost {
-    key: Option<NodeKey>,
-    command: String,
-    rank: usize,
-    grade: String,
-    factors: Option<u32>,
-    magnitude: Option<i64>,
-    worst: Option<String>,
-    regimes: Vec<String>,
-    tolerated: Vec<String>,
 }
 
 /// Overlapping `deliver.page` deliverable discovered for this crate.
@@ -1239,12 +1225,11 @@ struct DossierRead {
     rules_by_node: BTreeMap<NodeKey, Vec<NodeKey>>,
 }
 
-/// Precomputed crate-wide facts joined from `.fair`, ties, prover, costs, and pages.
+/// Precomputed crate-wide facts joined from `.fair`, ties, prover, and pages.
 struct DossierData<'r> {
     read: &'r DossierRead,
     items_by_file: BTreeMap<InDeliverable, Vec<ClassifiedItem>>,
     must_check_ledger: Vec<LedgerRow>,
-    scoped_costs: Vec<ScopedCost>,
 }
 
 fn read_dossier(
@@ -1291,8 +1276,6 @@ fn dossier_data<'r>(over: &Over<'_>, read: &'r DossierRead) -> DossierData<'r> {
     let scope_nodes = &read.scope_nodes;
 
     let (must_check_ledger, assumption_nodes) = partition_ledger(design, deliverable, scope_nodes);
-    let (scoped_costs, tolerated_nodes) =
-        collect_scoped_costs(design, deliverable, scope_nodes, &read.via_by_node);
 
     let mut items_by_file: BTreeMap<InDeliverable, Vec<ClassifiedItem>> = BTreeMap::new();
     for file in &read.modules {
@@ -1303,7 +1286,6 @@ fn dossier_data<'r>(over: &Over<'_>, read: &'r DossierRead) -> DossierData<'r> {
         via_by_node: &read.via_by_node,
         rules_by_node: &read.rules_by_node,
         assumption_nodes: &assumption_nodes,
-        tolerated_nodes: &tolerated_nodes,
         explicit_pages_by_node: &read.pages.explicit_by_node,
         all_pages_by_node: &read.pages.all_by_node,
     };
@@ -1325,7 +1307,6 @@ fn dossier_data<'r>(over: &Over<'_>, read: &'r DossierRead) -> DossierData<'r> {
         read,
         items_by_file,
         must_check_ledger,
-        scoped_costs,
     }
 }
 
@@ -1465,70 +1446,6 @@ fn partition_ledger(
         }
     }
     (must_check, assumption_nodes)
-}
-
-fn collect_scoped_costs(
-    design: &Design,
-    deliverable: &Deliverable,
-    scope_nodes: &BTreeSet<NodeKey>,
-    via_by_node: &BTreeMap<NodeKey, Vec<NodeVia>>,
-) -> (Vec<ScopedCost>, BTreeSet<NodeKey>) {
-    let costs = design.costs(None);
-    let mut scoped = Vec::new();
-    let mut tolerated_nodes = BTreeSet::new();
-    for entry in costs.entries() {
-        let resolved_key = entry
-            .key
-            .or_else(|| design.selected(entry.command).map(|(k, _)| k));
-        let in_scope = resolved_key.is_some_and(|key| scope_nodes.contains(&key))
-            || design
-                .selected(entry.command)
-                .and_then(|(k, _)| design.part(&PartKey::Section(k)))
-                .is_some_and(|part| design.holds_part(deliverable, part));
-        if !in_scope {
-            continue;
-        }
-        let (grade, factors, magnitude, worst, regimes, tolerated) = match entry.weighed {
-            Some(w) => (
-                w.grade,
-                Some(w.factors),
-                w.magnitude,
-                Some(w.worst),
-                w.regimes,
-                w.tolerated.to_vec(),
-            ),
-            None => (
-                "unweighed".to_owned(),
-                None,
-                None,
-                None,
-                Vec::new(),
-                Vec::new(),
-            ),
-        };
-        if !tolerated.is_empty()
-            && let Some(key) = resolved_key
-        {
-            tolerated_nodes.insert(key);
-        }
-        scoped.push(ScopedCost {
-            key: resolved_key,
-            command: entry.command.to_string(),
-            rank: entry.rank,
-            grade,
-            factors,
-            magnitude,
-            worst,
-            regimes,
-            tolerated,
-        });
-    }
-    for (&node, vias) in via_by_node {
-        if vias.iter().any(|via| via.name == "cost.tolerate") {
-            tolerated_nodes.insert(node);
-        }
-    }
-    (scoped, tolerated_nodes)
 }
 
 pub(crate) fn collect_overlapping_pages(
@@ -1731,7 +1648,6 @@ struct ClassifyCtx<'a> {
     via_by_node: &'a BTreeMap<NodeKey, Vec<NodeVia>>,
     rules_by_node: &'a BTreeMap<NodeKey, Vec<NodeKey>>,
     assumption_nodes: &'a BTreeSet<NodeKey>,
-    tolerated_nodes: &'a BTreeSet<NodeKey>,
     explicit_pages_by_node: &'a BTreeMap<NodeKey, Vec<String>>,
     all_pages_by_node: &'a BTreeMap<NodeKey, Vec<String>>,
 }
@@ -1756,7 +1672,6 @@ fn classify_item(
     let mut explicit_pages: BTreeSet<String> = BTreeSet::new();
     let mut folder_pages: BTreeSet<String> = BTreeSet::new();
     let mut has_assumption = false;
-    let mut has_tolerate = false;
 
     for &node in tied_nodes {
         if is_public {
@@ -1780,9 +1695,6 @@ fn classify_item(
                 if via.name == "cost.budget" {
                     tier2.insert("via cost.budget".to_owned());
                 }
-                if via.name == "cost.tolerate" {
-                    has_tolerate = true;
-                }
             }
         }
         if ctx.design.node_has_declarative_postcondition(node) {
@@ -1790,9 +1702,6 @@ fn classify_item(
         }
         if ctx.assumption_nodes.contains(&node) {
             has_assumption = true;
-        }
-        if ctx.tolerated_nodes.contains(&node) {
-            has_tolerate = true;
         }
         if let Some(rules) = ctx.rules_by_node.get(&node) {
             for &rule in rules {
@@ -1819,10 +1728,6 @@ fn classify_item(
             tier1.insert("fact of the outside".to_owned());
             primary_tier1 = true;
         }
-        if has_tolerate {
-            tier1.insert("cost.tolerate".to_owned());
-            primary_tier1 = true;
-        }
         for page in explicit_pages {
             tier1.insert(format!("deliver.page({page})"));
             primary_tier1 = true;
@@ -1838,13 +1743,8 @@ fn classify_item(
                 tier1.insert(format!("deliver.page({page})"));
             }
         }
-    } else {
-        if has_assumption {
-            tier2.insert("fact of the outside".to_owned());
-        }
-        if has_tolerate {
-            tier2.insert("cost.tolerate".to_owned());
-        }
+    } else if has_assumption {
+        tier2.insert("fact of the outside".to_owned());
     }
 
     (tier1.into_iter().collect(), tier2.into_iter().collect())
@@ -1887,7 +1787,6 @@ fn render_dossier_markdown(
     let _ = writeln!(out, "# Comment dossier for `{crate_label}`\n");
     render_attention_map(data, &mut out);
     render_must_check(design, data, hints, &mut out);
-    render_reference_only(data, &mut out);
     out
 }
 
@@ -1954,7 +1853,6 @@ fn render_must_check(
 ) {
     out.push_str("## 2. Must check\n\n");
     render_assumptions_and_undecided(design, data, out);
-    render_tolerated_costs(design, data, out);
     render_boundary_contracts(design, data, out);
     render_overlapping_pages(design, data, out);
     render_untrusted_hints(hints, out);
@@ -2010,44 +1908,6 @@ fn render_assumptions_and_undecided(design: &Design, data: &DossierData<'_>, out
             let _ = write!(out, " — `{}`", collapse_inline(head));
         }
         out.push('\n');
-    }
-    out.push('\n');
-}
-
-fn render_tolerated_costs(design: &Design, data: &DossierData<'_>, out: &mut String) {
-    out.push_str("### Tolerated cost rationales\n");
-    let mut lines: BTreeSet<String> = BTreeSet::new();
-    let mut seen_nodes: BTreeSet<NodeKey> = BTreeSet::new();
-    for cost in &data.scoped_costs {
-        for why in &cost.tolerated {
-            lines.insert(format!("- `{}` ({}): {why}", cost.command, cost.grade));
-            if let Some(key) = cost.key {
-                seen_nodes.insert(key);
-            }
-        }
-    }
-    for &node in &data.read.scope_nodes_order {
-        if seen_nodes.contains(&node) {
-            continue;
-        }
-        if let Some(vias) = data.read.via_by_node.get(&node) {
-            for via in vias {
-                if via.name == "cost.tolerate" {
-                    lines.insert(format!(
-                        "- `{}`: {}",
-                        design.shown(node).cited(),
-                        collapse_inline(&via.text)
-                    ));
-                }
-            }
-        }
-    }
-    if lines.is_empty() {
-        out.push_str("- (none)\n\n");
-        return;
-    }
-    for line in lines {
-        let _ = writeln!(out, "{line}");
     }
     out.push('\n');
 }
@@ -2200,38 +2060,6 @@ fn render_untrusted_hints(hints: &[HarvestedHint], out: &mut String) {
     out.push('\n');
 }
 
-fn render_reference_only(data: &DossierData<'_>, out: &mut String) {
-    out.push_str("## 3. Reference only (do not transcribe)\n\n");
-    render_abstract_costs(data, out);
-}
-
-fn render_abstract_costs(data: &DossierData<'_>, out: &mut String) {
-    out.push_str("### Abstract `.fair` row-count cost growth\n");
-    let _ = writeln!(out, "> {ABSTRACT_COST_DISCLAIMER}");
-    if data.scoped_costs.is_empty() {
-        out.push_str("- (none)\n");
-        return;
-    }
-    for cost in &data.scoped_costs {
-        let factors = cost
-            .factors
-            .map_or_else(|| "-".to_owned(), |n| n.to_string());
-        let mag = cost
-            .magnitude
-            .map_or_else(|| "-".to_owned(), |n| format!("10^{n}"));
-        let worst = cost.worst.as_deref().unwrap_or("unweighed");
-        let _ = write!(
-            out,
-            "- rank {} `{}` [grade={}, factors={factors}, ~{mag}]: `{worst}`",
-            cost.rank, cost.command, cost.grade
-        );
-        if !cost.regimes.is_empty() {
-            let _ = write!(out, " (regimes: {})", cost.regimes.join("; "));
-        }
-        out.push('\n');
-    }
-}
-
 /// What each module's comments are written from: what the design says, never what its check could show of it, so no plan waits for a proof and no better proof asks for a comment again.
 fn compute_file_digests(
     over: &Over<'_>,
@@ -2240,13 +2068,7 @@ fn compute_file_digests(
     root_module: Option<&InDeliverable>,
 ) -> BTreeMap<InDeliverable, Digest> {
     let design = over.design();
-    let (costs, _) = collect_scoped_costs(
-        design,
-        over.deliverable(),
-        &read.scope_nodes,
-        &read.via_by_node,
-    );
-    let facts = (read, costs.as_slice(), hints);
+    let facts = (read, hints);
     let store_nodes: Vec<NodeKey> = (read.scope_nodes_order.iter().copied())
         .filter(|key| {
             (read.via_by_node.get(key))
@@ -2302,7 +2124,7 @@ fn expand_file_nodes(design: &Design, store_nodes: &[NodeKey], file_nodes: &mut 
 
 fn hash_dossier_nodes_and_facts(
     design: &Design,
-    (read, costs, hints): (&DossierRead, &[ScopedCost], &[HarvestedHint]),
+    (read, hints): (&DossierRead, &[HarvestedHint]),
     file: Option<&InDeliverable>,
     nodes: &BTreeSet<NodeKey>,
     buf: &mut String,
@@ -2314,21 +2136,6 @@ fn hash_dossier_nodes_and_facts(
             for via in vias {
                 let _ = writeln!(buf, "via:{}={}", via.name, via.text);
             }
-        }
-    }
-    for cost in costs {
-        if file.is_none() || cost.key.is_some_and(|key| nodes.contains(&key)) {
-            let _ = writeln!(
-                buf,
-                "cost:{}|{}|{:?}|{:?}|{:?}|{}|{}",
-                cost.command,
-                cost.grade,
-                cost.factors,
-                cost.magnitude,
-                cost.worst,
-                cost.regimes.join("|"),
-                cost.tolerated.join("|")
-            );
         }
     }
     for page in &read.pages.pages {
@@ -2398,10 +2205,10 @@ mod tests {
     use fair_project::{Folder, GitCaller, Identity, Opening, ProjectAt};
 
     use super::{
-        ABSTRACT_COST_DISCLAIMER, BuiltDossier, COMMENTS_ROOM, CommentsLayer, HarvestedHint,
-        MAX_STRIPPED_HINTS, StripMode, StrippedCrate, build_dossier, collect_crate_src_modules,
-        compute_file_digests, dossier_path, module_dossier_path_for, pick_root_module,
-        read_dossier, stamp_path_for, strip_modules_comments,
+        BuiltDossier, COMMENTS_ROOM, CommentsLayer, HarvestedHint, MAX_STRIPPED_HINTS, StripMode,
+        StrippedCrate, build_dossier, collect_crate_src_modules, compute_file_digests,
+        dossier_path, module_dossier_path_for, pick_root_module, read_dossier, stamp_path_for,
+        strip_modules_comments,
     };
     use crate::bodies::FORBIDDEN_ORACLE_LEAK_TOKENS;
     use crate::krate::Crate;
@@ -2585,7 +2392,7 @@ mod tests {
         leading_blanks: &'a str,
         other_body: &'a str,
         store_path: &'a str,
-        order_log10: i64,
+        budget_args: &'a str,
         assumed_pred: &'a str,
     }
 
@@ -2595,7 +2402,7 @@ mod tests {
                 leading_blanks: "",
                 other_body: "x + 1",
                 store_path: "state.json",
-                order_log10: 2,
+                budget_args: "all = true",
                 assumed_pred: "result > 0",
             }
         }
@@ -2625,15 +2432,14 @@ mod tests {
                 "\n",
                 "store.file state_file {{ path = \"{store_path}\", holds = Guarded }}\n",
                 "\n",
-                "pub record Entry {{ id: int via cost.key, weight: int }}\n",
+                "pub record Entry {{ id: int, weight: int }}\n",
                 "pub opaque record Table {{\n",
-                "  items: set[Entry] via cost.order {{ log10 = {order_log10} }},\n",
+                "  items: set[Entry],\n",
                 "  pub label: text\n",
                 "}} where label ≠ \"\"\n",
                 "  via cost.table\n",
-                "  pub op scan_pairs(self) → int = count a ∈ self.items · (∃ b ∈ self.items · a.id = b.id)\n",
-                "    via cost.budget {{ all = true }}\n",
-                "    via cost.tolerate {{ why = \"small fixed config table\", blowup = {{ Table.items }} }}\n",
+                "  pub op scan_pairs(self) → int = count a ∈ self.items · a.id > 0\n",
+                "    via cost.budget {{ {budget_args} }}\n",
                 "  pub op choose_id(self, floor: int) → int = pick_id(floor)\n",
                 "    via restrict {{ callers = {{ \"demo\" }} }}\n",
                 "    via must_use\n",
@@ -2654,7 +2460,7 @@ mod tests {
             leading_blanks = p.leading_blanks,
             other_body = p.other_body,
             store_path = p.store_path,
-            order_log10 = p.order_log10,
+            budget_args = p.budget_args,
             assumed_pred = p.assumed_pred,
         )
     }
@@ -2884,10 +2690,6 @@ mod tests {
             "{tier1}"
         );
         assert!(
-            tier1.contains("`Table::scan_pairs`") && tier1.contains("cost.tolerate"),
-            "{tier1}"
-        );
-        assert!(
             tier1.contains("`Table::choose_id`")
                 && tier1.contains("via restrict")
                 && tier1.contains("via must_use")
@@ -2938,17 +2740,12 @@ mod tests {
         );
     }
 
-    fn assert_synthetic_must_check_and_reference(doc: &str) {
-        let must_check = section_slice(
-            doc,
-            "## 2. Must check",
-            Some("## 3. Reference only (do not transcribe)"),
-        );
-        let reference = section_slice(doc, "## 3. Reference only (do not transcribe)", None);
+    fn assert_synthetic_must_check(doc: &str) {
+        let must_check = section_slice(doc, "## 2. Must check", None);
         let assumptions_sec = section_slice(
             must_check,
             "### Facts of the outside and undecided obligations",
-            Some("### Tolerated cost rationales"),
+            Some("### Boundary contracts"),
         );
         assert!(
             assumptions_sec.contains("a fact of the outside world, which its source answers for")
@@ -2959,8 +2756,7 @@ mod tests {
             "assumptions section must include cited node name and rule text:\n{assumptions_sec}"
         );
         assert!(
-            must_check.contains("small fixed config table")
-                && must_check.contains("`store.file`")
+            must_check.contains("`store.file`")
                 && must_check.contains("`reject`")
                 && !must_check.contains("`pub opaque` (pub fields:")
                 && must_check.contains("Guide to demo API vocabulary and invariants.")
@@ -2972,16 +2768,11 @@ mod tests {
                 && must_check.contains("(+5 more stripped comments omitted)")
                 && !must_check.contains("Worker summaries")
                 && !must_check.contains("Resolved critic findings")
-                && !must_check.contains("Verification outcomes"),
+                && !must_check.contains("Verification outcomes")
+                && !doc.contains("```fair")
+                && !doc.contains("### Proved laws")
+                && !doc.contains("### Synthesized boundary vectors"),
             "quarantined inline hints cap or build-history omission failed:\n{must_check}"
-        );
-        assert!(
-            reference.contains(ABSTRACT_COST_DISCLAIMER)
-                && reference.contains("demo.Table.scan_pairs")
-                && !reference.contains("```fair")
-                && !reference.contains("### Proved laws")
-                && !reference.contains("### Synthesized boundary vectors"),
-            "Reference only must keep abstract costs and omit raw .fair / proved laws / vectors:\n{reference}"
         );
     }
 
@@ -3012,7 +2803,7 @@ mod tests {
         let second = run_build_dossier(&folder, hints).expect("second dossier");
         assert_eq!(first, second, "dossier and digests must be deterministic");
         assert_synthetic_tiers_and_visibility(&first.markdown);
-        assert_synthetic_must_check_and_reference(&first.markdown);
+        assert_synthetic_must_check(&first.markdown);
     }
 
     #[test]
@@ -3074,15 +2865,15 @@ mod tests {
             "editing depended-on assumed rule must invalidate caller module digest"
         );
 
-        // (d) Editing `cost.order` on `Table.items` (changing `scan_pairs`'s magnitude) invalidates `src/sub.rs`.
+        // (d) Editing `cost.budget` on `Table.scan_pairs` invalidates `src/sub.rs`.
         let edited_cost = digest_for(&DemoFairParams {
-            order_log10: 6,
+            budget_args: "within = Table",
             ..base
         });
         assert_ne!(
             initial.file_digests.get(&sub_file),
             edited_cost.file_digests.get(&sub_file),
-            "editing cost.order magnitude must invalidate budgeted op module digest"
+            "editing cost.budget must invalidate budgeted op module digest"
         );
 
         // (e) Editing `store.file` holding `Guarded` invalidates `Guarded`'s module digest.
@@ -3409,8 +3200,6 @@ mod tests {
         let Whole(markdown) = Whole::printed(&written);
         assert!(markdown.contains("## 1. Attention map"));
         assert!(markdown.contains("## 2. Must check"));
-        assert!(markdown.contains("## 3. Reference only (do not transcribe)"));
-        assert!(markdown.contains(ABSTRACT_COST_DISCLAIMER));
 
         with_crate_over(&folder, move |over, _| {
             assert_eq!(dossier_path(over), expected_path);
@@ -3454,11 +3243,7 @@ mod tests {
             .expect("write keyed design");
         let folder = Folder::read(&root.join("design"), &opening).expect("read keyed");
         let dossier = run_build_dossier(&folder, Vec::new()).expect("dossier builds");
-        let must_check = section_slice(
-            &dossier.markdown,
-            "## 2. Must check",
-            Some("## 3. Reference only (do not transcribe)"),
-        );
+        let must_check = section_slice(&dossier.markdown, "## 2. Must check", None);
         assert!(
             must_check.contains("[breaks — design check failed]")
                 && must_check.contains("broken.bad.r_bad"),
