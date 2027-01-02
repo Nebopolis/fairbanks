@@ -11352,8 +11352,18 @@ fn a_start_refuses_a_word_that_names_nothing_and_a_job_keeps_the_deliverables_it
         panic!("{refused:?}");
     };
     assert_eq!(word, "no.such");
-    assert!(kinds.iter().any(|kind| kind == "page"), "{kinds:?}");
+    assert_eq!(kinds, ["page"]);
     assert_eq!(deliverables, ["notes_guide"]);
+    // A kind that the design has no deliverable of leaves a host nothing to do.
+    let refused = words(common::in_session_on(
+        repo.path(),
+        given(),
+        &["page", "design"],
+    ));
+    assert!(
+        matches!(&refused, CallRefused::NamesNoDeliverable { word, .. } if word == "design"),
+        "{refused:?}"
+    );
     assert_eq!(branch(), "main", "a refused start starts nothing");
 
     let host = common::in_session_on(repo.path(), given(), &["page"]).unwrap();

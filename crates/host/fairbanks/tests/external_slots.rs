@@ -590,7 +590,7 @@ fn serve_subcommand_binds_custom_socket_and_exits_on_finish() {
             .arg(&repo_for_thread)
             .arg("--socket")
             .arg(&sock_for_thread)
-            .args(["--deliverables", "page,design"]);
+            .args(["--deliverables", "page"]);
         fair_os::Runner::wait(
             &fair_os::Processes,
             fair_os::Run::new(cmd, Duration::from_secs(30)),
@@ -620,7 +620,7 @@ fn serve_subcommand_binds_custom_socket_and_exits_on_finish() {
     assert_eq!(status.mode, HostMode::External);
     assert_eq!(
         status.deliverables.map(|active| active.to_string()),
-        Some("design, page".to_owned())
+        Some("page".to_owned())
     );
 
     let deadline = Instant::now() + Duration::from_secs(15);

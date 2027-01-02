@@ -192,6 +192,12 @@ pub record Active { words: set[text] } where words ≠ {}
     rule what_no_word_names_is_left_out must when (
       d.kind ∉ self.words ∧ d.own_name ∉ self.words
     ) then ¬ result
+  pub op unnamed(self, declared: set[Deliverable]) → text? = (
+    min word ∈ self.words where ¬ (∃ d ∈ declared · word = d.kind ∨ word = d.own_name) by word
+  )
+    rule a_start_is_refused_for_a_word_that_names_no_deliverable must then (
+      result = none ⇔ (∀ word ∈ self.words · ∃ d ∈ declared · word = d.kind ∨ word = d.own_name)
+    )
 
 record InUse {
   kinds: list[KindInUse],
