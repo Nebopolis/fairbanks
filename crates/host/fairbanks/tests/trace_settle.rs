@@ -35,7 +35,7 @@ enum item_state = active | done
 enum item_event = finish
 record item { state: item_state, finished: bool }
 effect stamp_finished writes finished
-  rule r_finished_stamped must then finished'
+  rule r_finished_stamped must then finished' := true
 machine item_lifecycle over item.state on item_event initial active terminal done otherwise refuse
   active on finish → done do stamp_finished
 ";

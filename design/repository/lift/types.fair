@@ -1,4 +1,5 @@
 # fair
+use std.wire { name_of }
 use std.sets
 use std.strings
 use language { MadeType }
@@ -7,10 +8,11 @@ use language.code { ItemKey }
 
 section what_a_rust_type_reads_as
 
-enum Scalar = int | ratio | bool | text | path | duration | time
+enum Scalar = int | ratio | bool | text | duration | time
 
 enum RustOwn =
   | core { scalar: Scalar }
+  | path
   | list
   | set
   | map
@@ -89,7 +91,7 @@ fn own_at(path: text) → RustOwn?
   | { "char", "str", "String", "string::String", "ffi::OsStr", "ffi::OsString" } → RustOwn.core {
     scalar = Scalar.text
   }
-  | { "path::Path", "path::PathBuf" } → RustOwn.core { scalar = Scalar.path }
+  | { "path::Path", "path::PathBuf" } → RustOwn.path
   | "time::Duration" → RustOwn.core { scalar = Scalar.duration }
   | { "time::SystemTime", "time::Instant" } → RustOwn.core { scalar = Scalar.time }
   | {
@@ -199,12 +201,18 @@ fn core_type(n: text, args: list[MadeType]) → MadeType = MadeType.named {
   args
 }
 
+fn std_path_type → MadeType = MadeType.named {
+  path = NodePath { steps = ["paths", "path"] },
+  args = []
+}
+
 fn arg(args: list[MadeType], at: int, else_type: MadeType) → MadeType = (
   match nth(args, at) | none → else_type | @made → made
 )
 
 fn own_type(own: RustOwn, args: list[MadeType], o: MadeType) → MadeType
   | RustOwn.core { @scalar }, _, _ → core_type(name_of(scalar), [])
+  | RustOwn.path, _, _ → std_path_type
   | RustOwn.list, @held, @other → core_type("list", [arg(held, 0, other)])
   | RustOwn.set, @held, @other → core_type("set", [arg(held, 0, other)])
   | RustOwn.map, @held, @other → core_type("map", [arg(held, 0, other), arg(held, 1, other)])

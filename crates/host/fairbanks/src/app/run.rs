@@ -227,9 +227,6 @@ fn run_design(op: DesignOp) -> Result<bool, Error> {
         DesignOp::WriteSuites { dir, out: to } => {
             design::write_suites(&dir, &to, &mut out, &mut err)?
         }
-        DesignOp::View { dir, view, output } => {
-            design::view(&dir, &view, &output, &mut out, &mut err)?
-        }
         DesignOp::Reference { topic } => {
             jobs()?.design_reference(topic.as_ref(), &mut out, &mut err)?
         }

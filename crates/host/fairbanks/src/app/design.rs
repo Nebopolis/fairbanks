@@ -566,30 +566,3 @@ fn run_design_probes(
     }
     Ok(ok)
 }
-
-/// `design view`: compares a command's rendered output, read from `output`, with the layout of the view `view`, and prints each line that departs from it; passes where none does.
-///
-/// # Errors
-/// When the design or the output cannot be read, or `view` names no view laid out at a command.
-pub(crate) fn view(
-    dir: &Path,
-    view: &fair_lang::NodeName,
-    output: &crate::cli::OutputFrom,
-    out: &mut dyn Write,
-    err: &mut dyn Write,
-) -> Result<bool, Error> {
-    let jobs = jobs()?;
-    let opening = jobs.opening()?;
-    let folder = Folder::read(dir, &opening)?;
-    let is_whole = all_read(&folder, err)?;
-    let at = folder.at()?;
-    let rendered = output.read()?;
-    let misfits = at
-        .design()
-        .view_output(view, &rendered)
-        .map_err(fair_project::ProjectError::from)?;
-    for misfit in &misfits {
-        writeln!(out, "{misfit}")?;
-    }
-    Ok(is_whole && misfits.is_empty())
-}

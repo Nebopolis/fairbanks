@@ -1,13 +1,17 @@
 # fair
 use std.lock
 use std.observed { observed, outside }
+use std.process
 use std.store
 use language.base { Resolved }
 use foundation.os { Pid }
+use std.paths { join_path, path }
+
+via process.runs
 
 section files_of_a_claim
 
-store.dir runtime_dir { path = ".fairbanks" }
+pub store.dir runtime_dir { path = ".fairbanks" }
 store.file claim_file {
   path = "claim",
   under = runtime_dir,
@@ -68,6 +72,18 @@ record ClaimFile {
 }
 var claims: list[ClaimFile]
 
+fn phase_of(lock_state: lock.lock_state, stored: Claimed?) → ClaimPhase = (
+  match (lock_state = lock.lock_state.held, stored)
+  | (false, none) → ClaimPhase.unclaimed
+  | (false, _) → ClaimPhase.stale
+  | (true, @said) when said ≠ none ∧ said.restarting → ClaimPhase.restarting
+  | (true, _) → ClaimPhase.held
+)
+
+fn lock_released(state: lock.lock_state) → lock.lock_state = (
+  match state | lock.lock_state.held → lock.lock_state.stale | _ → state
+)
+
 machine claim_lifecycle over ClaimFile.phase on ClaimEvent initial unclaimed for c ∈ claims
   open on take { @taker, @written, @cleared }
     | written → held do take_lock(c, taker), write_ignore(c), write_mark(c, false)
@@ -94,20 +110,22 @@ machine claim_lifecycle over ClaimFile.phase on ClaimEvent initial unclaimed for
 effect take_lock(c: ClaimFile, taker: Pid) writes c.file_lock.state, c.holder do lock.acquire(
   c.file_lock
 )
-  rule take_lock_names_its_holder must then c.holder' = taker
+  rule take_lock_names_its_holder must then c.holder' := taker
 effect unlock(c: ClaimFile) writes c.file_lock.state do lock.release(c.file_lock)
 effect write_ignore(c: ClaimFile) writes c.ignore
   rule an_ignore_file_that_is_there_is_kept must then (
-    c.ignore' = (match c.ignore | none → ignore_all | @kept → kept)
+    c.ignore' := (match c.ignore | none → ignore_all | @kept → kept)
   )
 effect try_ignore(c: ClaimFile) writes c.ignore
   rule an_ignore_file_is_written_whole_or_not_at_all must then (
     c.ignore' = c.ignore ∨ (c.ignore = none ∧ c.ignore' = ignore_all)
   )
+  rule an_ignore_file_may_stay_as_it_was may then c.ignore' := c.ignore
 effect write_mark(c: ClaimFile, restarting: bool) writes c.stored
-  rule write_mark_says_restart must then c.stored' = Claimed { process = c.holder, restarting }
+  rule write_mark_says_restart must then c.stored' := Claimed { process = c.holder, restarting }
 effect cut_mark(c: ClaimFile) writes c.stored
   rule a_mark_cut_short_leaves_the_old_record_or_none must then c.stored' ∈ { c.stored, none }
+  rule a_mark_cut_short_may_leave_the_old_record may then c.stored' := c.stored
 effect stop_in_a_mark(c: ClaimFile) writes c.stored
   rule a_process_stopped_in_a_mark_leaves_the_old_record_its_own_or_none must then (
     c.stored'
@@ -118,10 +136,11 @@ effect stop_in_a_mark(c: ClaimFile) writes c.stored
       Claimed { process = c.holder, restarting = false }
     }
   )
+  rule a_process_stopped_in_a_mark_may_leave_the_old_record may then c.stored' := c.stored
 effect clear_record(c: ClaimFile) writes c.stored
-  rule clear_record_empties must then c.stored' = none
+  rule clear_record_empties must then c.stored' := none
 effect forget_files(c: ClaimFile) writes c.stored, c.ignore
-  rule removed_files_hold_nothing must then c.stored' = none ∧ c.ignore' = none
+  rule removed_files_hold_nothing must then c.stored' := none ∧ c.ignore' := none
 
 section what_one_step_leaves
 
@@ -287,6 +306,9 @@ rule a_claim_ends_with_its_holder_or_its_files for claim_lifecycle must when (
   phase ∈ ClaimPhase.locked
   ∧ (ClaimEvent.holder_dies ∨ ClaimEvent.holder_execs ∨ ClaimEvent.files_removed)
 ) then phase' ∈ ClaimPhase.open
+rule a_restart_reads_the_claim_from_disk for claim_lifecycle must when process.process_event.restarted then file_lock.state' ∈ { file_lock.state, lock_released(file_lock.state) } ∧ holder' := holder ∧ phase' := phase_of(file_lock.state', stored)
+rule a_restart_may_release_the_lock for claim_lifecycle may when process.process_event.restarted then file_lock.state' := lock_released(file_lock.state)
+rule a_crash_releases_the_holders_lock for claim_lifecycle must when process.process_event.crashed then file_lock.state' := lock_released(file_lock.state)
 rule a_restart_frees_the_checkout_while_its_record_stands for claim_lifecycle must when (
   phase = restarting ∧ holder_execs
 ) then file_lock.state' ∈ lock.lock_state.free ∧ stored' = stored

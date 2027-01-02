@@ -1127,13 +1127,6 @@ pub(crate) enum ToolOp {
         #[serde(default)]
         list: Option<fair_lang::Listed>,
     },
-    /// Each function and op via `cost.budget`, costliest first: its rank, its grade (blowup, `over_budget`, rate, unfinished, regime, outlives, tolerated, `in_budget` or unweighed), and of the worst product whose judgment sets that grade, how many factors it multiplies, the order of magnitude its hints state, `file:line`, its factors with their powers and the state it is read in, each regime it rests on and why each tolerance that accepts it does; below it, the worst product against its budget of each other measure, rows or calls, with the function each call is a call of.
-    Costs {
-        /// Only the commands under the node, or in a folder and the folders in it. Default: the whole design.
-        #[arg(long)]
-        #[serde(default)]
-        scope: Option<NamedScope>,
-    },
     /// Counts of the expressions the typechecker gives no type or asks no type of, by why.
     Untyped {
         /// Each of them, one per line with `file:line` and why, not the counts.
@@ -1459,8 +1452,6 @@ pub(crate) enum Asked {
     Reference(Option<TopicWord>),
     /// The outline sections that state each part, with the part as a person named it.
     Outline(Vec<(fair_base::PartKey, String)>),
-    /// What each budgeted command in a region reads, all of the design when none.
-    Costs(Option<fair_lang::Region>),
 }
 
 /// A read of the design tool that reads ties or code beside the design's own reads. Another design it reads is a design the caller loaded. The project's own reads hold the node each word named when [`ProjectAt::read`] resolved it, so none is resolved again.

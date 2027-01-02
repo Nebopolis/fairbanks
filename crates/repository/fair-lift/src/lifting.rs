@@ -17,8 +17,8 @@ use crate::heads::{Heads, Params, SelfParam, qualified};
 use crate::layout::{Home, Layout, candidates};
 use crate::plan::{Plan, calls_through, package_dir};
 use crate::traits::op_names;
-use crate::types::{Gives, OutsideUses, Scalar, TypeAt, core_name};
-use crate::writer::{BELOW_MODULE, Writer, WrittenEffect, unused, word};
+use crate::types::{Gives, OutsideUses, Scalar, TypeAt, core_name, std_path_type};
+use crate::writer::{StdModule, Writer, WrittenEffect, unused, word};
 use crate::{LeftOut, LiftError, LiftKinds, LiftReach, LiftScope, Lifted};
 
 /// The lift of one scope: what it reads, where its nodes go, and the one
@@ -61,18 +61,32 @@ struct WrittenVariants {
 /// A holder's own `via` mark, and each of its members with the mark it has.
 type Marked<T> = (Option<MadeVia>, Vec<(Name, T, Option<MadeVia>)>);
 
-/// The `via` mark of how a format spells the members `made` of a record or an enum, which it
-/// writes as `spelt`, and each member with its own.
-fn marked<T>(made: Vec<(Name, T)>, spelt: Vec<Option<String>>) -> Marked<T> {
+/// The `via` mark of how a format spells the members `made` of a record or an enum in `file`,
+/// which it writes as `spelt`, and each member with its own.
+fn marked<T>(
+    writer: &mut Writer,
+    file: &DesignPath,
+    made: Vec<(Name, T)>,
+    spelt: Vec<Option<String>>,
+) -> Marked<T> {
     let named: Vec<(Name, Option<String>)> = (made.iter())
         .map(|(name, _)| name.clone())
         .zip(spelt)
         .collect();
     let (holder, marks) = wire_marks(&named);
-    let members = (made.into_iter().zip(marks))
-        .map(|((name, member), via)| (name, member, via))
-        .collect();
-    (holder, members)
+    let any = holder.is_some() || marks.iter().any(Option::is_some);
+    if any && writer.use_std(file, StdModule::Wire) {
+        let members = (made.into_iter().zip(marks))
+            .map(|((name, member), via)| (name, member, via))
+            .collect();
+        (holder, members)
+    } else {
+        let members = made
+            .into_iter()
+            .map(|(name, member)| (name, member, None))
+            .collect();
+        (None, members)
+    }
 }
 
 /// An impl of a trait: its type, its trait, and each method's key with its name.
@@ -310,7 +324,12 @@ impl<'a> Lifting<'a> {
             ItemShape::Fields { generics, fields } => {
                 let all = home.node.reach.shows_private();
                 let written = self.fields(item, fields, &place, all);
-                let (wire, fields) = marked(written.made, written.spelt);
+                let (wire, fields) = marked(
+                    &mut self.writer,
+                    &home.node.file,
+                    written.made,
+                    written.spelt,
+                );
                 let more = written.more;
                 // A record on the wire is open already, and a record takes one mark.
                 let via = match wire {
@@ -327,7 +346,12 @@ impl<'a> Lifting<'a> {
             }
             ItemShape::Variants { generics } => {
                 let variants = self.variants(key, item, &place);
-                let (via, variants) = marked(variants.made, variants.spelt);
+                let (via, variants) = marked(
+                    &mut self.writer,
+                    &home.node.file,
+                    variants.made,
+                    variants.spelt,
+                );
                 let line =
                     MadeLine::marked_enumeration(name.clone(), params(generics), variants, via);
                 Some(line.unwrap_or_else(|| MadeLine::opaque(name)))
@@ -707,7 +731,7 @@ fn shown_fields(fields: &[FieldShape], all: bool) -> Vec<(String, Name, &FieldSh
     let shown = |field: &FieldShape| all || field.is_public;
     let mut taken = BTreeSet::new();
     if !fields.iter().all(shown) {
-        taken.insert(BELOW_MODULE.clone());
+        taken.insert(StdModule::World.name());
     }
     (fields.iter().enumerate())
         .filter(|(_, field)| shown(field))
@@ -740,9 +764,8 @@ fn literal(value: &CodeConst, ty: &MadeType) -> Option<MadeValue> {
         CodeConst::Ratio(n) => is(Scalar::Ratio).then(|| MadeValue::ratio(*n)),
         CodeConst::Millis(n) => is(Scalar::Duration).then(|| MadeValue::millis(*n)),
         CodeConst::Bool(b) => is(Scalar::Bool).then(|| MadeValue::truth(*b)),
-        CodeConst::Text(text) => {
-            ((is(Scalar::Text) || is(Scalar::Path)) && written(text)).then(|| MadeValue::text(text))
-        }
+        CodeConst::Text(text) => ((is(Scalar::Text) || *ty == std_path_type()) && written(text))
+            .then(|| MadeValue::text(text)),
         CodeConst::Texts(list) => {
             let texts = MadeType::applied(
                 core_name(fair_base::fixed!(Name, "list")),

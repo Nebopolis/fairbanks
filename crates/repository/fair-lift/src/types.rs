@@ -19,7 +19,7 @@ use crate::heads::qualified;
 use crate::layout::{Home, outside_folder};
 use crate::lifting::Lifting;
 use crate::plan::package_dir;
-use crate::writer::WriteAt;
+use crate::writer::{StdModule, WriteAt};
 
 /// Where a type is written: the node it stands in, the folder and file of
 /// that node, and the slot's name, which names a type the lift writes for
@@ -73,6 +73,14 @@ pub(crate) fn core_name(name: Name) -> NodePath {
     NodePath::under([], name)
 }
 
+/// The `std.paths.path` type, as a file importing `std.paths` names it.
+pub(crate) fn std_path_type() -> MadeType {
+    MadeType::named(NodePath::under(
+        [StdModule::Paths.name()],
+        fair_base::fixed!(Name, "path"),
+    ))
+}
+
 /// A scalar type of the language's core.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Scalar {
@@ -80,7 +88,6 @@ pub(crate) enum Scalar {
     Ratio,
     Bool,
     Text,
-    Path,
     Duration,
     Time,
 }
@@ -93,7 +100,6 @@ impl Scalar {
             Scalar::Ratio => fair_base::fixed!(Name, "ratio"),
             Scalar::Bool => fair_base::fixed!(Name, "bool"),
             Scalar::Text => fair_base::fixed!(Name, "text"),
-            Scalar::Path => fair_base::fixed!(Name, "path"),
             Scalar::Duration => fair_base::fixed!(Name, "duration"),
             Scalar::Time => fair_base::fixed!(Name, "time"),
         }))
@@ -105,6 +111,8 @@ impl Scalar {
 enum RustOwn {
     /// A scalar of the language's core.
     Core(Scalar),
+    /// A file path, `std.paths.path`.
+    Path,
     /// A sequence of its first argument: `list[T]`.
     List,
     /// A set of its first argument: `set[T]`.
@@ -154,8 +162,8 @@ const TABLE: &[(&str, RustOwn)] = &[
     ("string::String", RustOwn::Core(Scalar::Text)),
     ("ffi::OsStr", RustOwn::Core(Scalar::Text)),
     ("ffi::OsString", RustOwn::Core(Scalar::Text)),
-    ("path::Path", RustOwn::Core(Scalar::Path)),
-    ("path::PathBuf", RustOwn::Core(Scalar::Path)),
+    ("path::Path", RustOwn::Path),
+    ("path::PathBuf", RustOwn::Path),
     ("time::Duration", RustOwn::Core(Scalar::Duration)),
     ("time::SystemTime", RustOwn::Core(Scalar::Time)),
     ("time::Instant", RustOwn::Core(Scalar::Time)),
@@ -393,6 +401,14 @@ impl Lifting<'_> {
         }
         let (made, is_result) = match own {
             Some(RustOwn::Core(scalar)) => (scalar.made(), false),
+            Some(RustOwn::Path) => {
+                let made = if self.writer.use_std(&place.node.file, StdModule::Paths) {
+                    std_path_type()
+                } else {
+                    self.outside_type(krate, words, args, place)
+                };
+                (made, false)
+            }
             Some(RustOwn::List) => (list(self.arg(args, 0, place)), false),
             Some(RustOwn::Set) => {
                 let set = core_name(fair_base::fixed!(Name, "set"));
@@ -513,6 +529,7 @@ impl Lifting<'_> {
                     Some(RustOwn::Callable) => None,
                     Some(
                         RustOwn::Core(_)
+                        | RustOwn::Path
                         | RustOwn::List
                         | RustOwn::Set
                         | RustOwn::Map

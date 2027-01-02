@@ -91,20 +91,20 @@ machine session_turn over Member.turn on TurnEvent initial working
   )
 
 effect restart_idle writes idle
-  rule r_idle_starts_again must then idle' = 0
+  rule r_idle_starts_again must then idle' := 0
 effect note_limit(holds: bool) writes limited, idle
-  rule r_as_last_read must then limited' = holds ∧ idle' = (match holds | true → 0 | false → idle)
+  rule r_as_last_read must then limited' := holds ∧ idle' := (match holds | true → 0 | false → idle)
 effect count_idle writes idle
-  rule r_one_more_pass must then idle' = idle + 1
+  rule r_one_more_pass must then idle' := idle + 1
 effect say_unreturned writes pushed, stall_decided
-  rule r_pushed_on must then pushed' ∧ ¬ stall_decided'
+  rule r_pushed_on must then pushed' := true ∧ stall_decided' := false
 effect say_nothing writes pushed, stall_decided
-  rule r_let_go must then ¬ pushed' ∧ ¬ stall_decided'
+  rule r_let_go must then pushed' := false ∧ stall_decided' := false
 effect decide_stall writes stall_decided
-  rule r_the_stall_is_decided must then stall_decided'
+  rule r_the_stall_is_decided must then stall_decided' := true
 
 effect take_hand_in writes refused_call, hand_ins
-  rule r_a_taken_hand_in_is_counted must then refused_call' = none ∧ hand_ins' = hand_ins + 1
+  rule r_a_taken_hand_in_is_counted must then refused_call' := none ∧ hand_ins' := hand_ins + 1
 
 effect keep_refusal(
   m: Member,
@@ -115,7 +115,7 @@ effect keep_refusal(
 ) writes m.refused_call
   rule r_a_refusal_no_later_hand_in_overtook_is_kept must then (
     m.refused_call'
-    = (
+    := (
       match ¬ judged ∧ as_it_returns ∧ hand_ins_then = m.hand_ins
       | true → why
       | false → m.refused_call
@@ -124,7 +124,7 @@ effect keep_refusal(
 
 effect forget_refusal_before(m: Member, briefed_on_it: bool) writes m.refused_call
   rule r_new_work_drops_the_refusal_of_the_old must then (
-    m.refused_call' = (match briefed_on_it | true → m.refused_call | false → none)
+    m.refused_call' := (match briefed_on_it | true → m.refused_call | false → none)
   )
 
 fn kept_past_a_hand_in(lines: list[Told]) → list[Told] = (
@@ -412,13 +412,13 @@ machine supervisor_hold over SupervisorHold.state on HoldEvent initial free
   )
 
 effect forget_holds writes holds, said
-  rule r_no_holds must then holds' = 0 ∧ ¬ said'
+  rule r_no_holds must then holds' := 0 ∧ said' := false
 effect hold_first writes holds, said
-  rule r_first_hold must then holds' = 1 ∧ ¬ said'
+  rule r_first_hold must then holds' := 1 ∧ said' := false
 effect hold_again writes holds
-  rule r_one_more_hold must then holds < max_supervisor_holds ∧ holds' = holds + 1
+  rule r_one_more_hold must then holds < max_supervisor_holds ∧ holds' := holds + 1
 effect tell_a_person writes said
-  rule r_said must then said'
+  rule r_said must then said' := true
 
 record OpenEvent {
   reaches_supervisor: bool,

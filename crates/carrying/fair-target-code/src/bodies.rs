@@ -2457,13 +2457,6 @@ fn check_adopted(over: &Over<'_>, krate: &Crate, found: &mut Findings) -> Result
         ));
         found.finding(CodeFinding::UnusedExport.declared(), text);
     }
-    for dup in &hygiene.duplicate_store_files {
-        let text = fair_base::said!(&format!(
-            "{} declares store path `{}`, duplicating {}; import one canonical store.file instead",
-            dup.file, dup.path, dup.other
-        ));
-        found.finding(CodeFinding::DuplicateStore.declared(), text);
-    }
     Ok(())
 }
 

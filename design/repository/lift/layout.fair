@@ -527,25 +527,27 @@ fn below_import(nodes: map[Name, MadeNode]) → set[Head] = (
   | false → {}
 )
 
-const below_folder: FolderPath = FolderPath { steps = ["std", "world"] }
+const below_folder: FolderPath = StdModule.path(StdModule.world)
 
 fn is_marked_below(form: MadeForm) → bool = (
   match form | MadeForm.record_ { @below, etc } → below | _ → false
 )
 
-fn may_mark(r: Reading, folder: FolderPath) → bool = (
-  below_module ∉ held_in(r, folder) ∪ held_in(r, FolderPath { steps = [] })
+fn may_import_std(r: Reading, folder: FolderPath, module: StdModule) → bool = (
+  module.name() ∉ held_in(r, folder) ∪ held_in(r, FolderPath { steps = [] })
   ∧ (
     ∀ dir ∈ sets.keys(r.packages)
     · (
       package_folder(r, dir) = folder
       ⇒ (
-        ∀ used ∈ package_imports(r, dir) ∖ { below_folder }
-        · nth(used.steps, length(used.steps) - 1) ≠ below_module.text
+        ∀ used ∈ package_imports(r, dir) ∖ (each m ∈ StdModule · m.path())
+        · nth(used.steps, length(used.steps) - 1) ≠ module.name().text
       )
     )
   )
 )
+
+fn may_mark(r: Reading, folder: FolderPath) → bool = may_import_std(r, folder, StdModule.world)
 
 fn package_imports(r: Reading, dir: RepoDir) → set[FolderPath] = (
   match lookup(r.packages, dir)
@@ -642,21 +644,21 @@ machine crate_folder over CrateFolder.state on FolderEvent initial unmet termina
   )
 
 effect write_crate_line writes crate_lines
-  rule r_one_crate_line must then crate_lines' = crate_lines + 1
+  rule r_one_crate_line must then crate_lines' := crate_lines + 1
 
 effect write_imports writes imports_written
-  rule r_imports_written must then imports_written' = true
+  rule r_imports_written must then imports_written' := true
 
 effect write_workspace_line writes workspace_line
-  rule r_a_new_workspace_takes_a_line must then workspace_line'
+  rule r_a_new_workspace_takes_a_line must then workspace_line' := true
 
 effect write_outside_import(krate: Name) writes outside_imports
   rule r_each_outside_crate_is_imported_once must then (
-    outside_imports' = outside_imports ∪ { krate }
+    outside_imports' := outside_imports ∪ { krate }
   )
 
 effect refuse_carried writes refused
-  rule r_refused_where_carried must then refused' = (¬ ties_only)
+  rule r_refused_where_carried must then refused' := (¬ ties_only)
 
 section to_move_to_the_library
 

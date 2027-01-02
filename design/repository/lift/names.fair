@@ -3,6 +3,7 @@ use std.sets
 use std.strings
 use language.base { FolderPath, Name, NodePath, is_name, name_chars }
 use language.code { CodeIdent, CodePath }
+use std.paths { path }
 
 section names_a_folder_leaves_free
 
@@ -69,13 +70,23 @@ fn member_names(taken: set[Name], wanted: list[list[text]], fallback: Name) → 
     match unused(held, one, else_name) | @n → [n] ++ member_names(held ∪ { n }, rest, else_name)
   )
 
-const below_module: Name = Name { text = "world" }
+enum StdModule = world | wire | paths
+  op name(self) → Name
+    | StdModule.world → Name { text = "world" }
+    | StdModule.wire → Name { text = "wire" }
+    | StdModule.paths → Name { text = "paths" }
+  op path(self) → FolderPath
+    | StdModule.world → FolderPath { steps = ["std", "world"] }
+    | StdModule.wire → FolderPath { steps = ["std", "wire"] }
+    | StdModule.paths → FolderPath { steps = ["std", "paths"] }
+
+const below_module: Name = StdModule.name(StdModule.world)
 
 fn taken_in(r: Reading, folder: FolderPath) → set[Name] = (
   held_in(r, folder)
   ∪ held_in(r, FolderPath { steps = [] })
   ∪ r.core
-  ∪ { below_module }
+  ∪ (each m ∈ StdModule · m.name())
   ∪ (each w ∈ reserved_words · Name { text = w })
 )
 

@@ -1,6 +1,6 @@
 # fair
 via deliver.code { path = "../crates/carrying/fair-schedule", adopted = true, lang = rust }
-use std.graph { edge }
+use std.graph { edge, shortest_path }
 use std.sets
 use language { LayerName }
 use language.base { Failure, NonNeg, PartKey, RepoEntry, RepoPath }
@@ -611,6 +611,22 @@ pub component schedule
         ∧ keeps_tasks(tasks, tasks', {}, {})
       )
       | @d → closes_shortest(tasks.links, task, d, result) ∧ tasks' = tasks
+    )
+    rule wait_on_outcome may then (
+      match first(each d ∈ deps where closes_a_cycle(edges(tasks.links), task, d) · d)
+      | none → (
+        result := none
+        ∧ tasks' := NewTasks { ...tasks, links = waiting_on_all(tasks.links, task, deps) }
+      )
+      | @d → (
+        tasks' := tasks
+        ∧ (
+          result
+          := (
+            match shortest_path(edges(tasks.links), d, task) | none → none | @path → [task] ++ path
+          )
+        )
+      )
     )
   pub effect grow(growth: Growth) → ScheduleError? writes plan, tasks
     rule grow_gives_every_woken_and_born_unit_a_waiting_task must then (

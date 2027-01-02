@@ -1382,7 +1382,7 @@ record tally { state: tally_state, n: int }
 machine tallies over tally.state on tally_event initial idle otherwise stay
   idle on go → busy do bump
 effect bump writes n
-  rule bump_sets must then n' = 1
+  rule bump_sets must then n' := 1
 ";
     let dir = project(
         &opening,

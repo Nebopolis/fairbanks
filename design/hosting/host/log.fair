@@ -1,6 +1,7 @@
 # fair
 use language.base { Speaker }
 use hosting.layers { Active }
+use repository.checkout { runtime_dir }
 use service { EventChoice, HostMode }
 use std.sets
 use std.strings { contains, decimal }
@@ -10,7 +11,6 @@ section the_two_files
 
 const compact_at: int = 262_144
 
-store.dir runtime_dir { path = ".fairbanks" }
 store.file state_file {
   path = "state.jsonl",
   under = runtime_dir,

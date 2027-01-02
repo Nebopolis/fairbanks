@@ -2,6 +2,7 @@
 use std.observed
 use std.sets
 use std.strings
+use std.paths { base_name, parent, path }
 
 section documentation_lints_set_aside
 
@@ -174,9 +175,9 @@ rule r_only_a_manifest_or_a_crate_root_is_relaxed must then (
 component relaxed_doc_lints
   var file: GuardedFile
   effect hold_eased writes file.held
-    rule hold_eased_writes_the_relaxed_text must then file.held' = file.eased
+    rule hold_eased_writes_the_relaxed_text must then file.held' := file.eased
   effect put_back writes file.held
-    rule put_back_writes_what_was_found must then file.held' = file.found
+    rule put_back_writes_what_was_found must then file.held' := file.found
   machine relaxing over file.state on GuardEvent initial as_found terminal left_relaxed
     via rests { at = { GuardState.as_found } }
     as_found on relax { @written, @landed }

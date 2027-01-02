@@ -128,7 +128,7 @@ fn literal(value: CodeConst?, ty: MadeType) → MadeValue? = (
     as_type = core_type("bool", [])
   ) → MadeValue.truth { holds }
   | (CodeConst.text { value = @t }, @as_type) when (
-    as_type ∈ { core_type("text", []), core_type("path", []) } ∧ printable(t)
+    as_type ∈ { core_type("text", []), std_path_type } ∧ printable(t)
   ) → MadeValue.text { text = t }
   | (CodeConst.texts { @values }, @as_type) when (
     as_type = core_type("list", [core_type("text", [])]) ∧ (∀ t ∈ values · printable(t))
@@ -440,7 +440,7 @@ rule r_a_constant_is_written_only_where_its_value_is_of_its_type must then (
     core_type("ratio", []),
     core_type("bool", []),
     core_type("text", []),
-    core_type("path", []),
+    std_path_type,
     core_type("duration", [])
   )
   | (@int_, @ratio_, @bool_, @text_, @path_, @duration_) → (

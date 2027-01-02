@@ -4,6 +4,7 @@ use std.clock
 use std.lock
 use std.observed { observed }
 use std.sets { set_of }
+use std.paths { path }
 
 section whose_turn_the_shared_target_is
 
@@ -23,17 +24,17 @@ record Place { state: PlaceState, free: (int where self ≥ 0), target: lock.loc
 fn may_go(ahead: int, free: int) = ahead = 0 ∨ free ≥ passed_looks × ahead
 
 effect count_free(took: bool) writes free
-  rule a_look_that_found_it_free_counts must when took then free' = free + 1
-  rule a_look_that_found_it_held_starts_again must when ¬ took then free' = 0
+  rule a_look_that_found_it_free_counts must when took then free' := free + 1
+  rule a_look_that_found_it_held_starts_again must when ¬ took then free' := 0
 
 effect say(word: Holder) writes says
-  rule those_who_wait_can_read_it must then says' = word
+  rule those_who_wait_can_read_it must then says' := word
 
 effect is_let_go_by_the_kernel writes target.state
-  rule the_next_can_take_it must then target.state' = lock.lock_state.stale
+  rule the_next_can_take_it must then target.state' := lock.lock_state.stale
 
 effect fall_silent writes says
-  rule it_says_nothing_more must then says' = none
+  rule it_says_nothing_more must then says' := none
 
 effect let_go writes says, target.state do fall_silent, lock.release(target)
 

@@ -9,15 +9,19 @@ enum Processless = serving | external
     op sessions = Sessions.own(none)
     op model = none
     op wake writes this
-      rule wakes_only_a_session_it_named must then answer = known(session, this.names(session))
+      rule wakes_only_a_session_it_named must then (
+        answer := known(session, this.names(session)) ∧ this' := this
+      )
     op park writes this
-      rule parks_only_a_session_it_named must then answer = known(session, this.names(session))
+      rule parks_only_a_session_it_named must then (
+        answer := known(session, this.names(session)) ∧ this' := this
+      )
     op retire writes this
-      rule retires_nothing must then answer = none
+      rule retires_nothing must then answer := none ∧ this' := this
     op remove writes this
-      rule removes_nothing must then answer = none
+      rule removes_nothing must then answer := none ∧ this' := this
     op forget writes this
-      rule forgets_nothing must then answer = none
+      rule forgets_nothing must then answer := none ∧ this' := this
     op observe = Result.ok { value = {} }
     op usage = none
     op why_ended = Result.ok { value = none }
@@ -26,15 +30,18 @@ enum Processless = serving | external
   provides Launcher
     op launch writes this
       rule only_the_serving_session_takes_a_launch must then (
-        answer
-        = (
-          match this
-          | serving → Result.ok { value = serving_session() }
-          | external → Result.err {
-            error = AgentError.runtime {
-              why = "external backend does not launch sessions; bind slots through the host protocol"
+        this' := this
+        ∧ (
+          answer
+          := (
+            match this
+            | serving → Result.ok { value = serving_session() }
+            | external → Result.err {
+              error = AgentError.runtime {
+                why = "external backend does not launch sessions; bind slots through the host protocol"
+              }
             }
-          }
+          )
         )
       )
   op names(self, session: SessionId) → bool = (
@@ -78,6 +85,9 @@ pub opaque record EnvSessionSide {
     op deliver writes printed
       rule env_delivers_on_standard_output must then (
         match answer | none → printed' = printed ++ [line ++ "\n"] | @error → error is runtime
+      )
+      rule env_delivers_a_line_when_stdout_takes_it may then (
+        answer := none ∧ printed' := printed ++ [line ++ "\n"]
       )
     op hold_feed = none
   pub op from_env() → Result[EnvSessionSide?, AgentError] = env_side(

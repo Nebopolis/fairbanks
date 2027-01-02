@@ -1,4 +1,5 @@
 # fair
+use std.wire { wire, wire_name }
 use std.digest
 use std.strings
 use language.base { JobHash, NonNeg, RepoPath, SentWords, ShortHash }
@@ -9,6 +10,7 @@ use repository.git { Rev }
 use repository.project { OnLine }
 use hosting.layers { Active }
 use workers.agent { Access, SessionId }
+use std.paths { path, path_text }
 
 section what_a_host_shows
 

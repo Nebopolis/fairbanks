@@ -1,9 +1,12 @@
 # fair
 use std.lock
 use std.observed { observed }
-use std.language { process_event }
+use std.process
+use std.store
 
 section where_a_run_builds
+
+store.dir slot_dir { path = "fair-accept" }
 
 const slots_of_one_crate_set: int ∈ int where self ≥ 1
 const build_bound: duration ∈ duration where self > test_bound
@@ -24,20 +27,21 @@ enum TurnEvent =
 record Slot {
   place: (int where 0 ≤ self ∧ self < slots_of_one_crate_set),
   held: lock.lock,
-  source: text?,
-  built_from: text?
+  source: text? via store.kept { in = slot_dir },
+  built_from: text? via store.kept { in = slot_dir }
 }
 record Turn { state: TurnState, top: text }
 
 component scratch
+  via process.runs
   var slot: Slot
   effect start_over(top: text) writes slot.built_from, slot.source do drop_builds, name_source(top)
   effect drop_builds writes slot.built_from
-    rule no_build_is_left must then slot.built_from' = none
+    rule no_build_is_left must then slot.built_from' := none
   effect name_source(top: text) writes slot.source
-    rule the_source_is_the_workspace must then slot.source' = top
+    rule the_source_is_the_workspace must then slot.source' := top
   effect keep_build(top: text) writes slot.built_from
-    rule the_build_is_of_the_workspace must then slot.built_from' = top
+    rule the_build_is_of_the_workspace must then slot.built_from' := top
   machine taking over Turn.state on TurnEvent initial seeking terminal ended
     seeking on found_free
       | slot.held.state ∈ lock.lock_state.free ∧ slot.source = top → holding do lock.acquire(
@@ -63,6 +67,6 @@ component scratch
     rule a_run_that_ends_frees_its_slot must when state = holding ∧ (run_over ∨ slot_failed) then (
       slot.held.state' ∈ lock.lock_state.free
     )
-    rule a_crash_leaves_no_build_of_another_workspace must when process_event.crashed then (
+    rule a_crash_leaves_no_build_of_another_workspace must when process.process_event.crashed then (
       slot.built_from' ≠ none ⇒ slot.built_from' = slot.source'
     )

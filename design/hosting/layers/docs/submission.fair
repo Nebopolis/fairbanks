@@ -148,7 +148,7 @@ record ReadPage {
   links: list[DocLink],
   diagrams: list[list[DiagramLine]],
   tree: LinkedTree
-} where links = links_of(text) ∧ diagrams = mermaid_of(text) ∧ open_fence = left_open(text)
+} where links = links_of(text) ∧ diagrams = mermaid_of(text) ∧ open_fence = has_open_fence(text)
   op cut(self) → Cut = Cut.of(self.text)
   op has_bad_link(self) → bool = ∃ l ∈ self.links · link_problem(self.at, l, self.tree) ≠ none
   op has_bad_diagram(self) → bool = ∃ d ∈ self.diagrams · validate_one_block(d) ≠ {}

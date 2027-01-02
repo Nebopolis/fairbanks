@@ -6,6 +6,7 @@ use std.strings { contains, strung, told_apart, trim_end }
 use hosting.layers { UnitKey, is_unit_key, unit_key_of }
 use language { DocDiagrams, DocItem }
 use language.base { Cell, NodeKey, RepoPath, is_node_key, is_valid_cell }
+use std.paths { path }
 
 section resolved_page
 
@@ -44,6 +45,19 @@ record DocLayout {
   ∧ distinct(each p ∈ pages · p.unit_key)
   ∧ (∀ p ∈ pages · distinct(each s ∈ p.sections · s.unit_key))
 )
+  via met_by {
+    answer = DocLayout {
+      target = DocTarget {
+        key = "00000000",
+        output = DocOutput.file { path = RepoPath { steps = "README.md" } },
+        config = DocConfig {}
+      },
+      items = [],
+      catalog = DocCatalog { pages = [] },
+      pages = [],
+      refusal = none
+    }
+  }
   op rows(self) → set[PageTie] = union_all(
     each p ∈ self.pages
     · union_all(

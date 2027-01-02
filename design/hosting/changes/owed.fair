@@ -118,14 +118,18 @@ record Owed {
 
 effect owe(queue: Owed, origin: Origin, entry: Entry) → OwedId writes queue.entries, queue.last
   rule r_an_ask_waits_behind_its_own must then (
-    result = queue.last + 1
-    ∧ queue.last' = result
+    result := queue.last + 1
+    ∧ queue.last' := queue.last + 1
     ∧ (
-      ∀ k ∈ EntryKey
-      · (
-        match k = EntryKey { origin, id = result }
-        | true → lookup(queue.entries', k) = entry
-        | false → lookup(queue.entries', k) = lookup(queue.entries, k)
+      queue.entries'
+      := (
+        each k ∈ sets.keys(queue.entries) ∪ { EntryKey { origin, id = queue.last + 1 } }
+        · (
+          k,
+          match k = EntryKey { origin, id = queue.last + 1 }
+          | true → entry
+          | false → lookup(queue.entries, k)
+        )
       )
     )
   )
@@ -137,18 +141,25 @@ effect began(
   batches: NonNeg
 ) writes queue.entries, queue.fixed
   rule r_only_fixes_in_a_row_add_up must then (
-    match ask | fix { @woke } → queue.fixed' = queue.fixed ∪ woke | _ → queue.fixed' = {}
+    match ask | fix { @woke } → queue.fixed' := queue.fixed ∪ woke | _ → queue.fixed' := {}
   )
   rule r_a_begun_ask_leaves must then (
-    ∀ k ∈ EntryKey
-    · (
-      match k = key
-      | true → (
-        match ask = Ask.pass ∧ batches_left(batches) > 0
-        | true → lookup(queue.entries', k) = Entry.plan { ask = Ask.pass }
-        | false → lookup(queue.entries', k) = none
+    key.id ≤ queue.last
+    ∧ (
+      queue.entries'
+      := (
+        each k ∈ sets.keys(queue.entries) ∪ { key }
+        · (
+          k,
+          match k = key
+          | true → (
+            match ask = Ask.pass ∧ batches_left(batches) > 0
+            | true → Entry.plan { ask = Ask.pass }
+            | false → none
+          )
+          | false → lookup(queue.entries, k)
+        )
       )
-      | false → lookup(queue.entries', k) = lookup(queue.entries, k)
     )
   )
 
@@ -160,19 +171,23 @@ fn place_again(aside: Change, pass_owed: EntryKey?) → EntryKey = (
 
 effect again(queue: Owed, aside: Change) writes queue.entries
   rule r_an_aside_returns_to_its_place must then (
-    ∀ k ∈ EntryKey
-    · (
-      match k = place_again(aside, queue.pass_owed())
-      | true → (
-        lookup(queue.entries', k)
-        = (
-          match aside.ask
-          | Ask.pass → Entry.read_pass
-          | design { etc } → none
-          | @ask → Entry.plan { ask }
+    aside.owed.id ≤ queue.last
+    ∧ (
+      queue.entries'
+      := (
+        each k ∈ sets.keys(queue.entries) ∪ { place_again(aside, queue.pass_owed()) }
+        · (
+          k,
+          match k = place_again(aside, queue.pass_owed())
+          | true → (
+            match aside.ask
+            | Ask.pass → Entry.read_pass
+            | design { etc } → none
+            | @ask → Entry.plan { ask }
+          )
+          | false → lookup(queue.entries, k)
         )
       )
-      | false → lookup(queue.entries', k) = lookup(queue.entries, k)
     )
   )
 
@@ -180,26 +195,31 @@ effect owe_pass(queue: Owed) → OwedId writes queue.entries, queue.last
   rule r_a_pass_owed_twice_is_read_once must then (
     match queue.pass_owed()
     | none → (
-      result = queue.last + 1
-      ∧ queue.last' = result
+      result := queue.last + 1
+      ∧ queue.last' := queue.last + 1
       ∧ (
-        ∀ k ∈ EntryKey
-        · (
-          match k = EntryKey { origin = Origin.pass, id = result }
-          | true → lookup(queue.entries', k) = Entry.read_pass
-          | false → lookup(queue.entries', k) = lookup(queue.entries, k)
+        queue.entries'
+        := (
+          each k ∈ (
+            sets.keys(queue.entries) ∪ { EntryKey { origin = Origin.pass, id = queue.last + 1 } }
+          )
+          · (
+            k,
+            match k = EntryKey { origin = Origin.pass, id = queue.last + 1 }
+            | true → Entry.read_pass
+            | false → lookup(queue.entries, k)
+          )
         )
       )
     )
     | @pass → (
-      result = pass.id
-      ∧ queue.last' = queue.last
+      result := pass.id
+      ∧ queue.last' := queue.last
       ∧ (
-        ∀ k ∈ EntryKey
-        · (
-          match k = pass
-          | true → lookup(queue.entries', k) = Entry.read_pass
-          | false → lookup(queue.entries', k) = lookup(queue.entries, k)
+        queue.entries'
+        := (
+          each k ∈ sets.keys(queue.entries) ∪ { pass }
+          · (k, match k = pass | true → Entry.read_pass | false → lookup(queue.entries, k))
         )
       )
     )
@@ -207,24 +227,25 @@ effect owe_pass(queue: Owed) → OwedId writes queue.entries, queue.last
 
 effect followed(queue: Owed, asks: list[Ask]) writes queue.entries, queue.last
   rule r_a_follow_replaces_only_the_edits_asks must then (
-    queue.last' = queue.last + length(asks)
+    queue.last' := queue.last + length(asks)
     ∧ (
-      ∀ i ∈ 0 .. length(asks) - 1
-      · (
-        match nth(asks, i)
-        | none → true
-        | @ask → (
-          lookup(queue.entries', EntryKey { origin = Origin.edit, id = queue.last + 1 + i })
-          = Entry.plan { ask }
+      queue.entries'
+      := (
+        each k ∈ (
+          (each k ∈ sets.keys(queue.entries) where k.origin ≠ Origin.edit · k)
+          ∪ (
+            each i ∈ 0 .. length(asks) - 1
+            · EntryKey { origin = Origin.edit, id = queue.last + 1 + i }
+          )
         )
-      )
-    )
-    ∧ (
-      ∀ k ∈ EntryKey
-      · (
-        match k.origin
-        | Origin.edit → k.id ≤ queue.last ⇒ lookup(queue.entries', k) = none
-        | _ → lookup(queue.entries', k) = lookup(queue.entries, k)
+        · (
+          k,
+          match k.origin
+          | Origin.edit → (
+            match nth(asks, k.id - queue.last - 1) | none → none | @ask → Entry.plan { ask }
+          )
+          | _ → lookup(queue.entries, k)
+        )
       )
     )
   )
@@ -313,13 +334,15 @@ enum SettleEvent =
   | rewrite_asked via observed
 
 effect ask_checks(asks: NonNeg) writes asked, heard, failed, owing
-  rule r_a_settle_starts_unheard must then asked' = asks ∧ heard' = 0 ∧ ¬ failed' ∧ ¬ owing'
+  rule r_a_settle_starts_unheard must then (
+    asked' := asks ∧ heard' := 0 ∧ failed' := false ∧ owing' := false
+  )
 
 effect hear(passed: bool) writes heard, failed
-  rule r_one_more_heard must then heard' = heard + 1 ∧ (failed' ⇔ failed ∨ ¬ passed)
+  rule r_one_more_heard must then heard' := heard + 1 ∧ failed' := (failed ∨ ¬ passed)
 
 effect stand(rows_owed: bool) writes owing
-  rule r_owing_noted must then owing' = rows_owed
+  rule r_owing_noted must then owing' := rows_owed
 
 machine settle_moves over work.settle on SettleEvent initial unsettled otherwise stay
   unsettled, checking, settled on checks_due { @asks } → checking do ask_checks(asks)

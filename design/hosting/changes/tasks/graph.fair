@@ -29,7 +29,7 @@ pub enum TaskSlot = waiting | active | closed
 pub opaque record TaskGraph { next: NonNeg, nodes: set[Node] } where ∀ n ∈ nodes · n.id.no < next
   pub op from_tasks(entries: list[(TaskId, Task, TaskSlot)]) → TaskGraph = graph_of(entries)
   pub op set_slot(self, id: TaskId, slot: TaskSlot) writes self
-    rule set_slot_moves_that_task_alone must then self' = slotted(self, id, slot)
+    rule set_slot_moves_that_task_alone must then self' := slotted(self, id, slot)
   pub op ready_ids(self) → list[TaskId] = in_order(ready(self))
     rule ready_ids_are_the_ready_in_order must then in_id_order(result, ready(self))
       via holds_by { rules = { in_order.lists_each_by_its_number } }

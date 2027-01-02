@@ -40,7 +40,7 @@ fn links_of(page: text) → list[DocLink] ∈ list[DocLink]
   via observed.observed { of = pulldown_cmark }
 fn mermaid_of(page: text) → list[list[DiagramLine]] ∈ list[list[DiagramLine]]
   via observed.observed { of = pulldown_cmark }
-fn left_open(page: text) → bool ∈ bool
+fn has_open_fence(page: text) → bool ∈ bool
   via observed.observed
 
 fn is_written(pieces: list[Piece], heading: text) → bool = (
@@ -199,7 +199,7 @@ effect open_fence(
   n: int,
   at: int
 ) writes FenceScan.mark, FenceScan.len, FenceScan.opened_at
-  rule r_a_fence_keeps_where_it_opened must then mark' = m ∧ len' = n ∧ opened_at' = at
+  rule r_a_fence_keeps_where_it_opened must then mark' := m ∧ len' := n ∧ opened_at' := at
 
 section page_hygiene
 

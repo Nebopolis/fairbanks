@@ -1710,7 +1710,7 @@ fn a_rule_added_under_an_effect_placed_in_a_module_plans_its_module_with_the_rul
     // A design commit adds a rule under the effect, and nothing else.
     repo.write(
         "design/parts.fair",
-        &format!("{effect}  rule bump_sets must then n' = 1\n"),
+        &format!("{effect}  rule bump_sets must then n' := 1\n"),
     );
     host.poke();
 
@@ -4420,7 +4420,7 @@ fn a_changed_rule_nested_under_an_effect_needs_the_effects_item_changed() {
     let backend = FakeBackend::new();
     let (repo, host) = built_crates("nested-shown", &backend);
     let effect = format!(
-        "{PARTS}enum tally_state = idle | busy\nenum tally_event = go\nrecord tally {{ state: tally_state, n: int }}\nmachine tallies over tally.state on tally_event initial idle otherwise stay\n  idle on go → busy do bump\neffect bump writes n\n  rule bump_sets must then n' = 1\n"
+        "{PARTS}enum tally_state = idle | busy\nenum tally_event = go\nrecord tally {{ state: tally_state, n: int }}\nmachine tallies over tally.state on tally_event initial idle otherwise stay\n  idle on go → busy do bump\neffect bump writes n\n  rule bump_sets must then n' := 1\n"
     );
     repo.write("design/parts.fair", &effect);
     let placed: String = ["tally_state", "tally_event", "tally", "tallies", "bump"]
@@ -4439,7 +4439,7 @@ fn a_changed_rule_nested_under_an_effect_needs_the_effects_item_changed() {
     );
 
     // A design commit changes the nested rule alone, and the worker hands the module back as it was.
-    repo.write("design/parts.fair", &effect.replace("n' = 1", "n' = 2"));
+    repo.write("design/parts.fair", &effect.replace("n' := 1", "n' := 2"));
     host.poke();
     let change = host.status(calls::Status {}).slot.change.unwrap().id;
     let worker = task_worker(&host, change, "bodies");

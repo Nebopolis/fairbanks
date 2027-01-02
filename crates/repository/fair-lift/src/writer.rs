@@ -21,8 +21,35 @@ use fair_lang::{Design, MadeCall, MadeLine, MadeVia};
 use crate::heads::{Called, Params};
 use crate::{LeftOut, LiftError, LiftReach, LiftTie, Lifted, Unlifted};
 
-/// The std module whose `below` marks an open record, and the name its `use` line brings into a file.
-pub(crate) static BELOW_MODULE: Name = fair_base::fixed!(Name, "world");
+/// A module of `std` that a lift may bring into a file with `use std.<name>`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum StdModule {
+    /// `std.world`, whose `below` marks an open record.
+    World,
+    /// `std.wire`, whose `wire` and `wire_name` mark wire spellings.
+    Wire,
+    /// `std.paths`, whose `path` record represents file paths.
+    Paths,
+}
+
+impl StdModule {
+    /// Every std module a lift may import.
+    pub(crate) const ALL: [StdModule; 3] = [StdModule::World, StdModule::Wire, StdModule::Paths];
+
+    /// The module's name, which `use std.<name>` brings into a file.
+    pub(crate) fn name(self) -> Name {
+        match self {
+            StdModule::World => fair_base::fixed!(Name, "world"),
+            StdModule::Wire => fair_base::fixed!(Name, "wire"),
+            StdModule::Paths => fair_base::fixed!(Name, "paths"),
+        }
+    }
+
+    /// The module's path under `std`, for `use` lines and import checks.
+    pub(crate) fn path(self) -> FolderPath {
+        FolderPath::of([fair_base::fixed!(Name, "std"), self.name()])
+    }
+}
 
 /// The words of the language. Alone each is that word, so no node and no
 /// parameter is named by one; a field is, since it is read of its record.
@@ -42,8 +69,8 @@ pub(crate) struct Writer {
     ties: BTreeMap<ItemKey, BTreeSet<NodePath>>,
     /// The name each keyed node took, by its folder and the name it wanted.
     keyed: BTreeMap<(FolderPath, String), Name>,
-    /// The files this lift gives an import of [`BELOW_MODULE`].
-    below: BTreeSet<DesignPath>,
+    /// The std module imports this lift writes, each once per file.
+    std_imports: BTreeSet<(DesignPath, StdModule)>,
     /// The files the design holds.
     held: BTreeSet<DesignPath>,
     /// The folders of crates the design carries, which a lift adds nothing to.
@@ -111,7 +138,7 @@ struct Blocks {
 /// The names each folder holds, and those no folder gives a node.
 struct Names {
     taken: BTreeMap<FolderPath, BTreeSet<Name>>,
-    /// Std's core names, which every file sees, [`BELOW_MODULE`] and [`WORDS`].
+    /// Std's core names, which every file sees, the names in [`StdModule::ALL`], and [`WORDS`].
     reserved: BTreeSet<Name>,
 }
 
@@ -124,7 +151,7 @@ impl Writer {
             files: BTreeMap::new(),
             ties: BTreeMap::new(),
             keyed: BTreeMap::new(),
-            below: BTreeSet::new(),
+            std_imports: BTreeSet::new(),
             held: design.files().paths().cloned().collect(),
             carried: BTreeSet::new(),
             refused: BTreeSet::new(),
@@ -207,18 +234,28 @@ impl Writer {
         self.add(&at.file, at.reach.mark(made));
     }
 
+    /// Brings `module` of `std` into `file` once; returns `false` where a node or folder hides the
+    /// module's name, which no `use` line may then bring in.
+    pub(crate) fn use_std(&mut self, file: &DesignPath, module: StdModule) -> bool {
+        let name = module.name();
+        let hidden = |at: &FolderPath| self.holds(at, &name);
+        if hidden(file.folder()) || hidden(&FolderPath::top()) {
+            return false;
+        }
+        if self.std_imports.insert((file.clone(), module)) {
+            self.line(file, MadeLine::import(module.path()));
+        }
+        true
+    }
+
     /// The mark that a record of `file` states less than the code holds, whose module the file imports
     /// from now on; none where a node or a folder the design holds has the module's name, which no
     /// `use` line may then bring in.
     pub(crate) fn open(&mut self, file: &DesignPath) -> Option<MadeVia> {
-        let hidden = |at: &FolderPath| self.holds(at, &BELOW_MODULE);
-        if hidden(file.folder()) || hidden(&FolderPath::top()) {
+        if !self.use_std(file, StdModule::World) {
             return None;
         }
-        if self.below.insert(file.clone()) {
-            self.line(file, MadeLine::import(below_module()));
-        }
-        let below = NodePath::under([BELOW_MODULE.clone()], fair_base::fixed!(Name, "below"));
+        let below = NodePath::under([StdModule::World.name()], fair_base::fixed!(Name, "below"));
         Some(MadeVia::new(below, Vec::new()))
     }
 
@@ -376,9 +413,10 @@ impl Names {
     fn of(design: &Design) -> Names {
         let mut names = Names {
             taken: BTreeMap::new(),
-            reserved: std::iter::once(&BELOW_MODULE)
-                .chain(&WORDS)
-                .cloned()
+            reserved: StdModule::ALL
+                .into_iter()
+                .map(StdModule::name)
+                .chain(WORDS.iter().cloned())
                 .collect(),
         };
         for part in design.parts() {
@@ -432,11 +470,6 @@ impl Names {
         (self.taken.entry(folder.clone()).or_default()).insert(chosen.clone());
         chosen
     }
-}
-
-/// The module of std that declares the mark of an open record, by its path.
-pub(crate) fn below_module() -> FolderPath {
-    FolderPath::of([fair_base::fixed!(Name, "std"), BELOW_MODULE.clone()])
 }
 
 /// The first of `wanted` that reads as a name and is `free`, else the last that reads as one with

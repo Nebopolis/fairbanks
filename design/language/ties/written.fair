@@ -140,6 +140,12 @@ fn row_line(key: TieKey, held: Held[Said, Stamp?]) → OneLine = tables.line_of(
 record WrittenRow { key: TieKey, held: Held[Said, Stamp?] } where (
   is_stamped(key) ∨ held.stamp = none
 )
+  via met_by {
+    answer = WrittenRow {
+      key = TieKey { node = "00000000", role = role_none, target = none, item = none },
+      held = Held { tie = Said { by = Recorder.host, reason = none }, stamp = none }
+    }
+  }
 
 fn row_read(cells: list[text]) → WrittenRow? = the row ∈ WrittenRow where says(cells, row)
   via holds_by { rules = { says.is_of_one_row } }

@@ -400,50 +400,6 @@ pub(crate) enum LiftWhat {
     },
 }
 
-/// Where `design view` reads a command's output: standard input, written `-`, or a file.
-#[derive(Clone, Debug)]
-pub(crate) enum OutputFrom {
-    /// Standard input.
-    Stdin,
-    /// The file at the path.
-    File(PathBuf),
-}
-
-impl std::str::FromStr for OutputFrom {
-    type Err = std::convert::Infallible;
-
-    fn from_str(written: &str) -> Result<OutputFrom, Self::Err> {
-        Ok(if written == "-" {
-            OutputFrom::Stdin
-        } else {
-            OutputFrom::File(PathBuf::from(written))
-        })
-    }
-}
-
-impl OutputFrom {
-    /// The command's output, read whole as text.
-    ///
-    /// # Errors
-    /// When the source cannot be read, is no file, or is not text.
-    pub(crate) fn read(&self) -> std::io::Result<fair_lang::CommandOutput> {
-        match self {
-            OutputFrom::Stdin => {
-                fair_os::Stdin::read::<fair_lang::CommandOutput>()?.map_err(std::io::Error::other)
-            }
-            OutputFrom::File(path) => fair_os::Disk::read::<fair_lang::CommandOutput>(path)?
-                .present()
-                .map_err(std::io::Error::other)?
-                .ok_or_else(|| {
-                    std::io::Error::new(
-                        std::io::ErrorKind::NotFound,
-                        format!("{} is not there", path.display()),
-                    )
-                }),
-        }
-    }
-}
-
 /// An op of `design`.
 #[derive(Subcommand)]
 pub(crate) enum DesignOp {
@@ -539,15 +495,6 @@ pub(crate) enum DesignOp {
         dir: PathBuf,
         /// The folder to write them into.
         out: PathBuf,
-    },
-    /// Compare a command's rendered output with the layout of the view at that command, and print each line that departs from it.
-    View {
-        /// The project's design folder.
-        dir: PathBuf,
-        /// The view, by its name or path.
-        view: fair_lang::NodeName,
-        /// The file that holds the command's output, `-` for standard input.
-        output: OutputFrom,
     },
     /// The language's sections and the std modules with no topic; else `grammar`, `kinds`, `std`, or `std.NAME`.
     Reference {

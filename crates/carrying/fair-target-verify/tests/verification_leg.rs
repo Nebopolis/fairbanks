@@ -2343,7 +2343,7 @@ fn setup_named_fixture_with(
                 "    | Mode.b → 2\n",
                 "pub opaque record Store { count: int }\n",
                 "  pub op inc(self, n: int) → int writes self.count\n",
-                "    rule inc_pos must then self.count' = self.count + n ∧ result = self.count'\n",
+                "    rule inc_pos must then self.count' := self.count + n ∧ result := self.count'\n",
                 "pub fn capped(n: int) → bool = n ≤ limit\n",
             )
         )))

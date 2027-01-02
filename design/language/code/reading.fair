@@ -57,15 +57,6 @@ fn latest_first(held: list[Kept], newest: Kept) → list[Kept] = take(
 fn held_at(kept: map[RepoPath, list[Kept]], path: RepoPath) → list[Kept] = (
   match lookup(kept, path) | none → [] | @held → held
 )
-fn kept_at(
-  kept: map[RepoPath, list[Kept]],
-  path: RepoPath,
-  held: list[Kept],
-  after: map[RepoPath, list[Kept]]
-) → bool = (
-  held_at(after, path) = held
-  ∧ (∀ other ∈ RepoPath · other ≠ path ⇒ held_at(after, other) = held_at(kept, other))
-)
 
 pub opaque record ReadFiles {
   kept: map[RepoPath, list[Kept]] = {},
@@ -77,40 +68,53 @@ pub opaque record ReadFiles {
     ∧ (∀ k ∈ held_at(kept, path) · k.file.path = path)
   )
 )
+  via met_by { answer = ReadFiles {} }
   op file(self, path: RepoPath, blob: BlobId, placement: Placement) → ReadFile? writes self.kept
     rule a_shared_file_is_what_a_fresh_read_gives must when result ≠ none then (
       result = parsed(path, blob, placement)
     )
     rule a_file_kept_is_given_and_becomes_the_latest must then (
       match first(each k ∈ held_at(self.kept, path) where k.answers(blob, placement) · k)
-      | none → result = none ∧ self.kept' = self.kept
+      | none → result := none ∧ self.kept' := self.kept
       | @found → (
-        result = found.file
-        ∧ kept_at(self.kept, path, latest_first(held_at(self.kept, path), found), self.kept')
+        result := found.file
+        ∧ (
+          self.kept'
+          := (
+            each p ∈ sets.keys(self.kept) ∪ { path }
+            · (
+              p,
+              match p = path
+              | true → latest_first(held_at(self.kept, path), found)
+              | false → lookup(self.kept, p)
+            )
+          )
+        )
       )
     )
   op keep(self, newest: Kept) writes self.kept, self.files_read
     rule keeping_counts_one_file_read must then (
-      kept_at(
-        self.kept,
-        newest.file.path,
-        latest_first(held_at(self.kept, newest.file.path), newest),
-        self.kept'
+      self.kept'
+      := (
+        each p ∈ sets.keys(self.kept) ∪ { newest.file.path }
+        · (
+          p,
+          match p = newest.file.path
+          | true → latest_first(held_at(self.kept, newest.file.path), newest)
+          | false → lookup(self.kept, p)
+        )
       )
-      ∧ self.files_read' = self.files_read + 1
+      ∧ self.files_read' := self.files_read + 1
     )
   pub op prune(self, tree: Result[set[RepoPath], Unreadable]) → Unreadable? writes self.kept
     rule only_a_tree_that_reads_drops_a_path must then (
       match tree
-      | Result.err { @error } → result = error ∧ self.kept' = self.kept
+      | Result.err { @error } → result := error ∧ self.kept' := self.kept
       | Result.ok { @value } → (
-        result = none
+        result := none
         ∧ (
-          ∀ path ∈ RepoPath
-          · (
-            held_at(self.kept', path)
-            = (match path ∈ value | true → held_at(self.kept, path) | false → [])
-          )
+          self.kept'
+          := (each path ∈ sets.keys(self.kept) where path ∈ value · (path, lookup(self.kept, path)))
         )
       )
     )
@@ -139,21 +143,40 @@ pub opaque record CodeFiles { held: map[RepoPath, Answer] } where (
   ∀ path ∈ RepoPath
   · match lookup(held, path) | Answer.present { @file } → file.path = path | _ → true
 )
+  via met_by { answer = CodeFiles { held = {} } }
   op read(self, path: RepoPath, outcome: ReadOutcome) → Result[
     ReadFile?,
     Unreadable
   ] writes self.held
     rule a_path_answered_once_answers_the_same must when lookup(self.held, path) ≠ none then (
-      self.held' = self.held ∧ result = Result.ok { value = self.file(path) }
+      self.held' := self.held ∧ result := Result.ok { value = self.file(path) }
     )
     rule a_path_not_yet_answered_is_read must when lookup(self.held, path) = none then (
-      result = answered(outcome)
+      result := answered(outcome)
       ∧ (
         match outcome
-        | ReadOutcome.failed { etc } → lookup(self.held', path) = none
-        | ReadOutcome.nothing_there → lookup(self.held', path) = Answer.absent
+        | ReadOutcome.failed { etc } → self.held' := self.held
+        | ReadOutcome.nothing_there → (
+          self.held'
+          := (
+            each other ∈ sets.keys(self.held) ∪ { path }
+            · (other, match other = path | true → Answer.absent | false → lookup(self.held, other))
+          )
+        )
         | ReadOutcome.found { @file } → (
-          file.path = path ∧ lookup(self.held', path) = Answer.present { file }
+          file.path = path
+          ∧ (
+            self.held'
+            := (
+              each other ∈ sets.keys(self.held) ∪ { path }
+              · (
+                other,
+                match other = path
+                | true → Answer.present { file }
+                | false → lookup(self.held, other)
+              )
+            )
+          )
         )
       )
     )
@@ -163,16 +186,17 @@ pub opaque record CodeFiles { held: map[RepoPath, Answer] } where (
     )
   op read_each(self, outcomes: map[RepoPath, ReadOutcome]) writes self.held
     rule each_path_is_held_as_one_read_alone_would_be must then (
-      ∀ path ∈ RepoPath
-      · (
-        match (lookup(self.held, path), lookup(outcomes, path))
-        | (@held, _) when held ≠ none → lookup(self.held', path) = held
-        | (_, ReadOutcome.nothing_there) → lookup(self.held', path) = Answer.absent
-        | (_, ReadOutcome.found { @file }) when file.path = path → (
-          lookup(self.held', path) = Answer.present { file }
+      self.held'
+      := (
+        each path ∈ sets.keys(self.held) ∪ sets.keys(outcomes)
+        · (
+          path,
+          match (lookup(self.held, path), lookup(outcomes, path))
+          | (@held, _) when held ≠ none → held
+          | (_, ReadOutcome.nothing_there) → Answer.absent
+          | (_, ReadOutcome.found { @file }) when file.path = path → Answer.present { file }
+          | _ → none
         )
-        | (_, ReadOutcome.failed { etc }) → lookup(self.held', path) = none
-        | _ → true
       )
     )
   pub op was_asked(self, path: RepoPath) → bool = lookup(self.held, path) ≠ none

@@ -122,29 +122,29 @@ record CrateSuite {
 )
 
 effect stand(p: PlanStands, o: Owed, t: TestsStand) writes plan, owed, tests
-  rule the_suite_stands_so must then plan' = p ∧ owed' = o ∧ tests' = t
+  rule the_suite_stands_so must then plan' := p ∧ owed' := o ∧ tests' := t
 effect start_over writes pre_body_send_backs, send_backs
-  rule a_new_plan_has_its_reworks_ahead must then pre_body_send_backs' = 0 ∧ send_backs' = 0
+  rule a_new_plan_has_its_reworks_ahead must then pre_body_send_backs' := 0 ∧ send_backs' := 0
 effect end_rounds writes plan_rounds
-  rule the_plan_is_agreed must then plan_rounds' = 0
+  rule the_plan_is_agreed must then plan_rounds' := 0
 effect count_round writes plan_rounds
   rule one_return_a_plan must then (
-    plan_rounds < max_plan_send_backs ∧ plan_rounds' = plan_rounds + 1
+    plan_rounds < max_plan_send_backs ∧ plan_rounds' := plan_rounds + 1
   )
 effect count_rework writes send_backs
-  rule one_rework_a_plan must then send_backs < max_send_backs ∧ send_backs' = send_backs + 1
+  rule one_rework_a_plan must then send_backs < max_send_backs ∧ send_backs' := send_backs + 1
 effect count_stub_rework writes pre_body_send_backs
   rule one_rework_on_stubs must then (
-    pre_body_send_backs < max_send_backs ∧ pre_body_send_backs' = pre_body_send_backs + 1
+    pre_body_send_backs < max_send_backs ∧ pre_body_send_backs' := pre_body_send_backs + 1
   )
 effect allow_rework writes send_backs
-  rule a_guard_found_wrong_has_its_own_rework must then send_backs' = 0
+  rule a_guard_found_wrong_has_its_own_rework must then send_backs' := 0
 effect spend_revision writes can_revise, plan_rounds
-  rule a_blind_spot_reopens_the_plan_once must then ¬ can_revise' ∧ plan_rounds' = 0
+  rule a_blind_spot_reopens_the_plan_once must then can_revise' := false ∧ plan_rounds' := 0
 effect gain_stubs writes stubs
-  rule a_file_waits_for_its_body must then stubs'
+  rule a_file_waits_for_its_body must then stubs' := true
 effect lose_stubs writes stubs
-  rule the_code_has_its_bodies must then ¬ stubs'
+  rule the_code_has_its_bodies must then stubs' := false
 
 fn rework_follows(owed: Owed) → bool
   | Owed.failure_rulings { @rework_too } → rework_too

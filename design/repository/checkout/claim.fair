@@ -1,8 +1,10 @@
 # fair
+use std.wire { wire }
 use std.lock
 use std.observed { observed, fact }
 use language.base { Resolved }
 use foundation.os { FileLock, Pid }
+use std.paths { path }
 
 section one_process_holds_a_checkout
 

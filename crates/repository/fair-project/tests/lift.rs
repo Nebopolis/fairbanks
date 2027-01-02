@@ -1564,10 +1564,11 @@ fn a_lift_writes_the_wire_case_and_names_that_serde_spells() {
          #[derive(Serialize)]\n#[serde(rename_all = \"camelCase\")]\n\
          pub struct Entry { pub max_size: u32, #[serde(rename = \"timeout_secs\")] pub timeout: u32 }\n",
     );
+    assert!(app.contains("use std.wire\n"), "{app}");
     for line in [
-        "pub enum mode = in_progress | done\n  via wire { case = kebab }\n",
-        "pub enum Plain = quiet | loud\n  via wire { case = pascal }\n",
-        "pub record entry { max_size: int, timeout: int via wire_name { name = \"timeout_secs\" } }\n  via wire { case = camel }\n",
+        "pub enum mode = in_progress | done\n  via wire.wire { case = kebab }\n",
+        "pub enum plain = quiet | loud\n  via wire.wire { case = pascal }\n",
+        "pub record entry { max_size: int, timeout: int via wire.wire_name { name = \"timeout_secs\" } }\n  via wire.wire { case = camel }\n",
     ] {
         assert!(app.contains(line), "{line}in {app}");
     }
@@ -1580,12 +1581,80 @@ fn a_lift_names_a_renamed_variant_and_leaves_an_untagged_enum_unspelt() {
          pub enum Mode { InProgress, #[serde(rename = \"finished\")] Done }\n\
          #[derive(Serialize)]\n#[serde(untagged)]\npub enum Loose { Num, Text }\n",
     );
+    assert!(app.contains("use std.wire\n"), "{app}");
     assert!(
-        app.contains("done via wire_name { name = \"finished\" }"),
+        app.contains("done via wire.wire_name { name = \"finished\" }"),
         "{app}"
     );
-    assert!(app.contains("via wire { case = kebab }"), "{app}");
-    assert_eq!(app.matches("via wire").count(), 2, "{app}");
+    assert!(app.contains("via wire.wire { case = kebab }"), "{app}");
+    assert_eq!(app.matches("via wire.wire").count(), 2, "{app}");
+}
+
+#[test]
+fn a_lift_writes_rust_paths_as_std_paths_path_with_one_import() {
+    let app = App::new();
+    let code = "use std::path::{Path, PathBuf};\n\
+         pub struct Config { pub root: PathBuf }\n\
+         pub fn join(base: &Path) -> PathBuf { base.to_path_buf() }\n";
+    app.lift(code, None);
+    let text = app.design("app/app.fair");
+    assert_eq!(text.matches("use std.paths\n").count(), 1, "{text}");
+    for line in [
+        "pub record config { root: paths.path }\n",
+        "pub fn join(base: paths.path) → paths.path\n",
+    ] {
+        assert!(text.contains(line), "{line}in {text}");
+    }
+    app.lift(
+        &format!("{code}pub struct Extra {{ pub target: PathBuf }}\n"),
+        None,
+    );
+    let text = app.design("app/app.fair");
+    assert_eq!(text.matches("use std.paths\n").count(), 1, "{text}");
+    assert!(
+        text.contains("pub record extra { target: paths.path }\n"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_lift_omits_wire_marks_and_falls_back_from_std_paths_when_a_node_hides_their_module_name() {
+    let app = App::new();
+    write(
+        app.top.path(),
+        &[
+            ("design/project.fair", "# fair 1.0\n"),
+            (
+                "design/app/app.fair",
+                "# fair\nvia deliver.crate { path = \"../app\", ties_only = true }\n\
+                 pub type wire\n\
+                 pub type paths\n",
+            ),
+        ],
+    );
+    let design = app.top.path().join("design");
+    Folder::read(&design, &opening())
+        .unwrap()
+        .normalized()
+        .unwrap()
+        .write(&design)
+        .unwrap();
+    app.lift(
+        "use std::path::PathBuf;\n\
+         #[derive(Serialize)]\n#[serde(rename_all = \"kebab-case\")]\n\
+         pub enum Mode { InProgress, Done }\n\
+         pub struct Config { pub root: PathBuf }\n",
+        None,
+    );
+    let text = app.design("app/app.fair");
+    assert!(!text.contains("use std.wire"), "{text}");
+    assert!(!text.contains("via wire."), "{text}");
+    assert!(!text.contains("use std.paths"), "{text}");
+    assert!(!text.contains("paths.path"), "{text}");
+    assert!(
+        text.contains("pub enum mode = in_progress | done\n"),
+        "{text}"
+    );
 }
 
 #[test]

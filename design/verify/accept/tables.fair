@@ -26,6 +26,7 @@ const placed_header: text = "# fair-placed 1"
 const plan_header: text = "# fair-plan 1"
 
 pub opaque record PlacedEntry { digest: Digest, source: text } where digest = digest_of(source)
+  via met_by { answer = PlacedEntry { digest = digest_of(""), source = "" } }
 
 fn digest_of(source: text) → Digest = Digest { hex = digest.hex_text(digest.short(source)) }
   via holds_by { rules = { digest.hex_text.is_of_hex_letters } }
@@ -33,18 +34,19 @@ fn digest_of(source: text) → Digest = Digest { hex = digest.hex_text(digest.sh
 pub opaque record PlacedSnapshots { entries: map[TestId, PlacedEntry] }
   pub op freeze(self, test: TestId, source: text) → Digest writes self.entries
     rule the_first_source_stays must then (
-      ∀ held ∈ TestId
-      · (
-        lookup(self.entries', held)
-        = (
+      self.entries'
+      := (
+        each held ∈ sets.keys(self.entries) ∪ { test }
+        · (
+          held,
           match lookup(self.entries, held)
-          | none when held = test → PlacedEntry { digest = digest_of(source), source }
+          | none → PlacedEntry { digest = digest_of(source), source }
           | @kept → kept
         )
       )
     )
     rule it_answers_the_digest_that_stands must then (
-      ∃ entry ∈ PlacedEntry · lookup(self.entries', test) = entry ∧ result = entry.digest
+      result := (match lookup(self.entries, test) | none → digest_of(source) | @kept → kept.digest)
     )
   pub op get(self, test: TestId) → PlacedEntry? = lookup(self.entries, test)
   pub op iter(self) → set[(TestId, PlacedEntry)] = sets.entries(self.entries)

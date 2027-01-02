@@ -23,7 +23,7 @@ fn written(one: spelled) → text = strings.joined(one.key, ":", " " ++ one.valu
         is_key.is_of_one_line
       }
     }
-fn trailer_in(line: text) → trailer? = (
+pub fn trailer_in(line: text) → trailer? = (
   match split_once(line, ":")
   | (@key, @rest) when (
     is_key(key) ∧ starts_with(rest, " ") ∧ ¬ strings.contains(rest, "\n")

@@ -7,7 +7,7 @@ use language.base { Cell, ConflictMarker, is_valid_cell }
 
 section one_row_of_two_branches
 
-record Held[T, S] { tie: T, stamp: S }
+pub opaque record Held[T, S] { tie: T, stamp: S }
 
 enum MergePick = ours | theirs | conflict
 
@@ -161,6 +161,26 @@ pub enum MergeSide = ours | theirs
 pub opaque record TiesMeeting { base: Rows, ours: TiesTable, theirs: Rows } where (
   keys_picked(base, ours.entries, theirs, MergePick.conflict) ≠ {}
 )
+  via met_by {
+    answer = TiesMeeting {
+      base = {},
+      ours = TiesTable {
+        entries = {
+          TieKey { node = "00000000", role = role_none, target = none, item = none }: Held {
+            tie = Said { by = Recorder.host, reason = none },
+            stamp = none
+          }
+        },
+        unread = []
+      },
+      theirs = {
+        TieKey { node = "00000000", role = role_none, target = none, item = none }: Held {
+          tie = Said { by = Recorder.worker, reason = none },
+          stamp = none
+        }
+      }
+    }
+  }
   op in_conflict(self) → set[TieKey] = keys_picked(
     self.base,
     self.ours.entries,

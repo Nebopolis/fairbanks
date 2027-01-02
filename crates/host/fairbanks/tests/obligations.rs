@@ -362,7 +362,7 @@ pub enum Mode = a | b
     | Mode.b → 2
 pub opaque record Store { count: int }
   pub op inc(self, n: int) → int writes self.count
-    rule inc_pos must then self.count' = self.count + n ∧ result = self.count'
+    rule inc_pos must then self.count' := self.count + n ∧ result := self.count'
 pub fn capped(n: int) → bool = n ≤ limit
 ";
 

@@ -1,10 +1,22 @@
 # fair
 use std.graph
 use std.sets
-use std.strings
 use language.base { NodeKey }
 use language.code { ItemKind }
 use language.ties { CodeRole }
+use std.paths {
+  base_name,
+  extension,
+  folder_of,
+  in_folder,
+  join_path,
+  lengthened,
+  parent,
+  path,
+  path_text,
+  plain,
+  under
+}
 
 section crate_nodes
 
@@ -360,7 +372,7 @@ fn declared_by(file: path) → list[path] = (
         enclosing_folder.is_the_folder_of_a_named_module,
         enclosing_folder.lies_above_the_folder_of_a_mod_file,
         file_beside.lies_above_what_is_in_the_folder,
-        strings.in_folder.lies_right_in_it
+        in_folder.lies_right_in_it
       }
     }
 
@@ -373,9 +385,7 @@ fn is_target_root(file: path) → bool = (
 )
 
 fn enclosing_folder(file: path) → path = (
-  match base_name(file)
-  | "mod.rs" → strings.folder_of(strings.folder_of(file))
-  | _ → strings.folder_of(file)
+  match base_name(file) | "mod.rs" → folder_of(folder_of(file)) | _ → folder_of(file)
 )
   rule is_the_folder_of_a_named_module must when base_name(file) ≠ "mod.rs" then (
     result = parent(file)
@@ -383,22 +393,17 @@ fn enclosing_folder(file: path) → path = (
   rule lies_above_the_folder_of_a_mod_file must when base_name(file) = "mod.rs" ∧ result ≠ "" then (
     length(path_text(result)) < length(path_text(parent(file)))
   )
-  rule is_plain_too must when plain(file) ∧ strings.folder_of(file) ≠ "" ∧ result ≠ "" then plain(
-    result
-  )
-    via holds_by { rules = { strings.folder_of.is_plain_too } }
+  rule is_plain_too must when plain(file) ∧ folder_of(file) ≠ "" ∧ result ≠ "" then plain(result)
+    via holds_by { rules = { folder_of.is_plain_too } }
 
 fn module_files(folder: path) → list[path]
   | "src" → [lib_rs, main_rs]
   | @at when at ∈ target_folders → []
-  | @at when parent(at) ∈ target_folders → [strings.in_folder(at, "main.rs")]
-  | @at when under(at, "src") ∨ under(at, "examples") → [
-    file_beside(at),
-    strings.in_folder(at, "mod.rs")
-  ]
+  | @at when parent(at) ∈ target_folders → [in_folder(at, "main.rs")]
+  | @at when under(at, "src") ∨ under(at, "examples") → [file_beside(at), in_folder(at, "mod.rs")]
   | _ → []
 
-fn file_beside(folder: path) → path = strings.lengthened(folder, ".rs")
+fn file_beside(folder: path) → path = lengthened(folder, ".rs")
   rule lies_above_what_is_in_the_folder must when folder ∉ { "", "/" } then (
     length(path_text(parent(result))) < length(path_text(folder))
   )

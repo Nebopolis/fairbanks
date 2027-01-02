@@ -1915,93 +1915,6 @@ fn a_poke_lists_what_nothing_notices_of_a_part_or_of_an_edit() {
 }
 
 #[test]
-fn costs_list_each_budgeted_command_costliest_first() {
-    let top = fair_os::Scratch::new().unwrap();
-    let plans = "# fair\nuse std.cost\n\
-        enum plan = free | paid\nenum sub_event = create_card | downgrade\nenum sub_state = open\n\
-        const free_limit: int = 50\nconst paid_limit: int = ? where result > free_limit\n\
-        record card { n: int, transactions: list[int] }\n\
-        record account { state: sub_state, plan: plan, cards_this_month: list[card], \
-          fixed_cards: (list[card] where length(self) ≤ 10) }\n\
-        var acct: account\n\
-        machine subscription over acct.state on sub_event initial open otherwise stay\n  \
-          open on create_card\n    \
-            | plan = free ∧ length(cards_this_month) < free_limit → stay do add_card\n    \
-            | plan = paid ∧ length(cards_this_month) < paid_limit → stay do add_card\n  \
-          open on downgrade\n    | plan = paid → stay do to_free\n\
-        effect add_card writes cards_this_month\n  \
-          rule r_add must then length(cards_this_month') = length(cards_this_month) + 1\n\
-        effect to_free writes plan\n  rule r_free must then plan' = free\n\
-        fn card_checks(a: account) → set[int]\n  \
-          | _ when a.plan = free → (each c ∈ a.cards_this_month · count t ∈ c.transactions · t > 0)\n  \
-          | else → {}\n  via cost.budget { within = account }\n\
-        fn card_scan(a: account) → set[int]\n  \
-          | _ when a.plan = free → (each c ∈ a.cards_this_month · c.n)\n  | else → {}\n  \
-          via cost.budget { within = account }\n\
-        fn fixed_count(a: account) → int = count c ∈ a.fixed_cards · c.n > 0\n  via cost.budget\n";
-    let other = "# fair\nuse std.cost\nrecord bag { zs: list[int] }\n\
-        fn deep(g: bag) → set[int] = each z ∈ g.zs · z\n  via cost.budget\n";
-    write(
-        top.path(),
-        &[("design/a/a.fair", plans), ("design/b/b.fair", other)],
-    );
-    let design = top.path().join("design");
-    let open = opening();
-    let folder = Folder::read(&design, &open).unwrap();
-    folder.normalized().unwrap().write(&design).unwrap();
-    let folder = Folder::read(&design, &open).unwrap();
-    let printed = |scope: Option<&str>, json: bool| -> Vec<String> {
-        let scope = scope.map(|scope| scope.parse().unwrap());
-        let call = crate::ToolCall {
-            op: crate::ToolOp::Costs { scope },
-        };
-        let said = folder.answer(&open, &call, false, &NoOutlines).unwrap();
-        let mut out = Vec::new();
-        said.print(json, &mut out, &mut Vec::new()).unwrap();
-        let out = Whole::read_bytes(&out).unwrap().0;
-        out.lines()
-            .map(|line| line.split_whitespace().collect::<Vec<_>>().join(" "))
-            .collect()
-    };
-    let listed = printed(Some("a"), false);
-    let commands: Vec<(&str, &str, &str)> = (listed.iter().skip(1))
-        .filter_map(|line| {
-            let words: Vec<&str> = line.split(' ').collect();
-            matches!(words.get(5), Some(at) if at.starts_with("a/"))
-                .then(|| (words[1], words[2], words[4]))
-        })
-        .collect();
-    assert_eq!(
-        commands,
-        [
-            ("regime", "2", "a.card_checks"),
-            ("regime", "1", "a.card_scan"),
-            ("in_budget", "0", "a.fixed_count"),
-        ],
-        "{listed:?}"
-    );
-    assert!(
-        (listed.iter())
-            .any(|line| line.starts_with("regime: `a.account.cards_this_month` at most 50")),
-        "{listed:?}"
-    );
-    let node = printed(Some("b.deep"), false);
-    assert!(
-        matches!(&node[..], [_, one] if one.starts_with("1 over_budget 1 - b.deep b/b.fair:")),
-        "{node:?}"
-    );
-    let [json] = &printed(Some("b"), true)[..] else {
-        panic!("one line of JSON");
-    };
-    assert!(
-        json.starts_with(
-            r#"{"costs":[{"command":"b.deep","at":"b/b.fair:4","rank":1,"grade":"over_budget","unit":"rows","factor_count":1,"magnitude":null,"worst":"`b.bag.zs`","others":[],"regimes":[],"tolerated":[]}"#
-        ),
-        "{json}"
-    );
-}
-
-#[test]
 fn folder_fmt_follows_unnamed_transitions_from_head_and_drops_deleted_nodes() {
     let dir = fair_os::Scratch::new().unwrap();
     git(dir.path(), &["init", "-b", "main"]);
@@ -2168,8 +2081,11 @@ fn pinned_world_import_loads_world_contract_and_rejects_version_mismatch() {
         .map(|f| f.key().code.to_string())
         .collect();
     assert!(
-        codes.iter().any(|c| c == "world.clobbers"),
-        "expected world.clobbers against imported upstream contract, got: {codes:?}"
+        checked.findings().iter().any(|f| {
+            f.key().code.to_string() == "model.breaks"
+                && f.to_string().contains("touches_no_owned_path")
+        }),
+        "expected model.breaks for touches_no_owned_path against imported upstream contract, got: {codes:?}"
     );
     assert!(
         !codes
@@ -2237,8 +2153,11 @@ fn repository_open_loads_pinned_world_imports() {
         .map(|f| f.key().code.to_string())
         .collect();
     assert!(
-        repo_codes.iter().any(|c| c == "world.clobbers"),
-        "Repository::open must see world.clobbers from imported contract, got: {repo_codes:?}"
+        checked.findings().iter().any(|f| {
+            f.key().code.to_string() == "model.breaks"
+                && f.to_string().contains("touches_no_owned_path")
+        }),
+        "Repository::open must see model.breaks for touches_no_owned_path from imported contract, got: {repo_codes:?}"
     );
     assert!(
         !repo_codes

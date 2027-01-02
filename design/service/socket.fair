@@ -2,6 +2,7 @@
 use std.observed { observed }
 use std.strings
 use language.base { SaidFailure }
+use std.paths { path }
 
 section one_line_each_way
 
@@ -150,31 +151,36 @@ record Serving {
 }
 
 effect bind_socket writes own_socket
-  rule r_only_the_claims_holder_binds must then claim_held ∧ own_socket'
+  rule r_only_the_claims_holder_binds must then claim_held ∧ own_socket' := true
 effect hold_service writes service_held
-  rule r_a_service_is_reached_on_a_bound_socket must then own_socket ∧ service_held'
+  rule r_a_service_is_reached_on_a_bound_socket must then own_socket ∧ service_held' := true
 effect say_finished writes says_finished
-  rule r_finished_is_said_first must then claim_held ∧ says_finished'
+  rule r_finished_is_said_first must then claim_held ∧ says_finished' := true
 effect note_job(finished: bool) writes job_finished
-  rule r_a_waiter_reads_whether_the_job_finished must then job_finished' = finished
+  rule r_a_waiter_reads_whether_the_job_finished must then job_finished' := finished
 effect end_accepting(woke: bool) writes own_socket, loop_unwoken
   rule r_a_woken_loop_removes_its_socket must then (
-    (woke ⇒ ¬ own_socket') ∧ (own_socket' ⇒ own_socket) ∧ (loop_unwoken' ⇔ ¬ woke)
+    (woke ⇒ ¬ own_socket') ∧ (own_socket' ⇒ own_socket) ∧ loop_unwoken' := (¬ woke)
+  )
+  rule r_an_unwoken_loop_may_leave_its_socket may then (
+    own_socket' := (match woke | true → false | false → own_socket)
   )
 effect release_service writes service_held
-  rule r_the_socket_lets_go_of_the_service must then ¬ service_held'
+  rule r_the_socket_lets_go_of_the_service must then service_held' := false
 effect give_up_claim writes claim_held
   rule r_the_claim_goes_after_the_socket_and_the_service must then (
-    ¬ service_held ∧ (own_socket ⇒ loop_unwoken) ∧ ¬ claim_held'
+    ¬ service_held ∧ (own_socket ⇒ loop_unwoken) ∧ claim_held' := false
   )
 effect answer_finish writes finish_answered
-  rule r_a_finish_is_answered_once_the_claim_is_free must then ¬ claim_held ∧ finish_answered'
+  rule r_a_finish_is_answered_once_the_claim_is_free must then (
+    ¬ claim_held ∧ finish_answered' := true
+  )
 effect drop_lock writes claim_held, own_socket
-  rule r_a_dropped_lock_leaves_nothing must then ¬ claim_held' ∧ ¬ own_socket'
+  rule r_a_dropped_lock_leaves_nothing must then claim_held' := false ∧ own_socket' := false
 effect free_what_the_process_held writes claim_held, service_held
-  rule r_a_dead_host_holds_nothing must then ¬ claim_held' ∧ ¬ service_held'
+  rule r_a_dead_host_holds_nothing must then claim_held' := false ∧ service_held' := false
 effect wake_waiters writes waiters_woken
-  rule r_woken_after_the_claim_is_free must then ¬ claim_held ∧ waiters_woken'
+  rule r_woken_after_the_claim_is_free must then ¬ claim_held ∧ waiters_woken' := true
 
 machine host_socket over Serving.stage on host_event initial claimed terminal closed otherwise stay
   claimed on bind { @found }
@@ -239,7 +245,7 @@ enum feed_event =
   | source_closed via observed
 
 effect give_back writes given_back
-  rule r_given_back must then given_back'
+  rule r_given_back must then given_back' := true
 
 machine feed_stream over FeedStream.state on feed_event initial open terminal ended
   open on item { @sent, @host_stands }

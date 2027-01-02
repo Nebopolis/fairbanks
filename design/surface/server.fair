@@ -120,46 +120,83 @@ fn recorded_of(held: Held, owns: bool, was: set[Resolved]) → set[Resolved] = (
 
 effect hold_host(root: Resolved, hold: Hold, to_finish: bool) writes held, recorded, owed
   rule one_hold_per_job must then (
-    lookup(held', root) = hold
-    ∧ sets.keys(held') = sets.keys(held) ∪ { root }
-    ∧ (∀ other ∈ sets.keys(held) · other ≠ root ⇒ lookup(held', other) = lookup(held, other))
+    held'
+    := (
+      each k ∈ sets.keys(held) ∪ { root }
+      · (k, match k = root | true → hold | false → lookup(held, k))
+    )
   )
-  rule holding_is_recorded must then recorded' = recorded_of(held', owns_the_record, recorded)
+  rule holding_is_recorded must then (
+    recorded'
+    := recorded_of(
+      each k ∈ sets.keys(held) ∪ { root }
+      · (k, match k = root | true → hold | false → lookup(held, k)),
+      owns_the_record,
+      recorded
+    )
+  )
   rule holding_may_change_the_tools must then (
-    owed' = (match to_finish | true → owed | false → owes_a_list(owed, initialized, held, held'))
+    owed'
+    := (
+      match to_finish
+      | true → owed
+      | false → owes_a_list(
+        owed,
+        initialized,
+        held,
+        each k ∈ sets.keys(held) ∪ { root }
+        · (k, match k = root | true → hold | false → lookup(held, k))
+      )
+    )
   )
 effect drop_host(root: Resolved, to_finish: bool) writes held, recorded, owed
   rule only_that_hold_goes must then (
-    sets.keys(held') = sets.keys(held) ∖ { root }
-    ∧ (∀ other ∈ sets.keys(held') · lookup(held', other) = lookup(held, other))
+    held' := (each k ∈ sets.keys(held) ∖ { root } · (k, lookup(held, k)))
   )
-  rule dropping_is_recorded must then recorded' = recorded_of(held', owns_the_record, recorded)
+  rule dropping_is_recorded must then (
+    recorded'
+    := recorded_of(
+      each k ∈ sets.keys(held) ∖ { root } · (k, lookup(held, k)),
+      owns_the_record,
+      recorded
+    )
+  )
   rule dropping_may_change_the_tools must then (
-    owed' = (match to_finish | true → owed | false → owes_a_list(owed, initialized, held, held'))
+    owed'
+    := (
+      match to_finish
+      | true → owed
+      | false → owes_a_list(
+        owed,
+        initialized,
+        held,
+        each k ∈ sets.keys(held) ∖ { root } · (k, lookup(held, k))
+      )
+    )
   )
 effect take_a_call(call: CallKey) writes flying
-  rule it_is_under_way must then flying' = flying ∪ { call }
+  rule it_is_under_way must then flying' := flying ∪ { call }
 effect end_a_call(call: CallKey, said: Outcome) writes flying do Runtime.reply(call, said)
-  rule it_ends_as_it_is_answered must then flying' = flying ∖ { call }
+  rule it_ends_as_it_is_answered must then flying' := flying ∖ { call }
 effect say_the_list_changed writes owed do Runtime.list_changed()
-  rule said_and_settled must then ¬ owed'
+  rule said_and_settled must then owed' := false
 effect owe_a_list writes owed
-  rule owes must then owed'
+  rule owes must then owed' := true
 effect finish_the_handshake writes initialized
-  rule initialized_now must then initialized'
+  rule initialized_now must then initialized' := true
 effect note_the_build(seen: Build) writes build
-  rule noted must then build' = seen
+  rule noted must then build' := seen
 effect mark_the_claims writes claims_marked
-  rule workers_know_to_call_again must then claims_marked'
+  rule workers_know_to_call_again must then claims_marked' := true
 effect unmark_the_claims writes claims_marked
-  rule the_old_build_serves_on must then ¬ claims_marked'
+  rule the_old_build_serves_on must then claims_marked' := false
 effect exec_onto_it do NewBuild.exec(Carry { initialized = initialized, jobs = held })
   rule the_claims_say_so_first must then claims_marked
 effect exec_that_failed(now: Stamp?) writes build do NewBuild.exec(
   Carry { initialized = initialized, jobs = held }
 )
   rule its_claims_said_so_too must then claims_marked
-  rule it_is_not_tried_again must then build' = Build { ...build, refused = now }
+  rule it_is_not_tried_again must then build' := Build { ...build, refused = now }
 
 machine session_server of mcp_server over Server.phase on Heard initial serving terminal replaced, ended otherwise stay
   serving on handshake_done → stay do finish_the_handshake
