@@ -201,7 +201,7 @@ What the host finds is no proof. Run the three checks above on what it leaves.
 
 A host on a project that fairbanks carries works on all its deliverables: it takes each edit of the design to the code, the tests and the documents. That is how such a project is worked on, and a model beside it helps you see what is going on and what an edit should say. Starting that host is no part of thinking, though, so start it for the work and not for a question.
 
-`start` takes `deliverables`, which limits a host to those you name. Use it to have a project's own design questioned or extended while its code waits, on a branch of that project: `deliverables = ["design"]`. What it leaves out is still there and still owed, so a host without the limit takes it up from the same branch. Use it also in a project whose code no host should write yet.
+`start` takes `deliverables`, which limits a host to those you name. Use it to have a project's own design questioned or extended while its code waits, on a branch of that project: `deliverables = ["design"]`. Without the tools, run `headhouse fairbanks ensure CHECKOUT --deliverables design`. The job keeps this choice until `finish`, also when a later start names none. What it leaves out is still there and still owed, so once you have finished it, a host without the limit takes that up from the same branch. Use it also in a project whose code no host should write yet.
 
 ## Finished
 
