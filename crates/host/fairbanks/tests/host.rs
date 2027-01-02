@@ -11366,11 +11366,11 @@ fn a_start_refuses_a_word_that_names_nothing_and_a_job_keeps_the_deliverables_it
         given(),
         &["notes_guide"],
     ));
-    let CallRefused::DeliverablesRan(works) = &refused else {
+    let CallRefused::DeliverablesRan(ran_on) = &refused else {
         panic!("{refused:?}");
     };
     assert_eq!(
-        works.as_ref().map(ToString::to_string),
+        ran_on.as_ref().map(ToString::to_string),
         Some("page".to_owned())
     );
     // A start that names none takes the job's own.

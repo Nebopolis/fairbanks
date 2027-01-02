@@ -1170,6 +1170,10 @@ pub(crate) enum ServerTold {
 }
 
 impl Renders for ServerTold {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one arm for each thing the server says"
+    )]
     fn render(&self, _role: Role, into: &mut String) {
         let (jobs, start, finish) = (calls::Jobs::NAME, calls::Start::NAME, calls::Finish::NAME);
         let _ = match self {
@@ -1232,12 +1236,12 @@ impl Renders for ServerTold {
                 root,
                 other_deliverables,
                 deliverables,
-            } => write!(
+            } => push_orchestrated(
+                (*job, root),
+                *other_deliverables,
+                deliverables.as_ref(),
                 into,
-                "Started the host of job {job} at {} through the configured orchestrator. This session joined it as a client.",
-                root.display()
-            )
-            .and_then(|()| push_works(*other_deliverables, deliverables.as_ref(), into)),
+            ),
             ServerTold::OrchestratorRan(end) => push_orchestrator_ran(end, into),
             ServerTold::OrchestratorUnanswered => write!(
                 into,
@@ -1294,6 +1298,21 @@ fn push_orchestrator_ran(end: &fair_os::End, into: &mut String) -> std::fmt::Res
             end.by()
         )
     }
+}
+
+/// Renders [`ServerTold::Orchestrated`] into `into`.
+fn push_orchestrated(
+    (job, root): (JobHash, &std::path::Path),
+    other_deliverables: bool,
+    deliverables: Option<&Active>,
+    into: &mut String,
+) -> std::fmt::Result {
+    write!(
+        into,
+        "Started the host of job {job} at {} through the configured orchestrator. This session joined it as a client.",
+        root.display()
+    )?;
+    push_works(other_deliverables, deliverables, into)
 }
 
 /// Renders [`ServerTold::Joined`] into `into`, warning where the host runs another way, or works on other deliverables, than the call asks.

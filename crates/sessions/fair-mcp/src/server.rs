@@ -216,8 +216,16 @@ struct Hosted {
     after: Option<EventId>,
     service: Connection,
     holding: Holding,
-    /// The deliverables the host works on, all where the inner is none; none where the host did not say.
-    deliverables: Option<Option<Active>>,
+    /// The deliverables the host works on.
+    deliverables: WorksOn,
+}
+
+/// What a session knows of the deliverables a host works on.
+enum WorksOn {
+    /// The host did not say.
+    Unsaid,
+    /// The host said them, all where none.
+    Said(Option<Active>),
 }
 
 impl Hosted {
@@ -247,8 +255,18 @@ impl Hosted {
 
     /// Whether `asked` names deliverables other than those the host works on.
     fn works_on_other(&self, asked: Option<&Active>) -> bool {
-        (self.deliverables.as_ref())
-            .is_some_and(|has| asked.is_some_and(|asked| has.as_ref() != Some(asked)))
+        match &self.deliverables {
+            WorksOn::Unsaid => false,
+            WorksOn::Said(has) => asked.is_some_and(|asked| has.as_ref() != Some(asked)),
+        }
+    }
+
+    /// The deliverables the host is known to be limited to.
+    fn limited(&self) -> Option<Active> {
+        match &self.deliverables {
+            WorksOn::Unsaid => None,
+            WorksOn::Said(has) => has.clone(),
+        }
     }
 
     /// A client finished the host this session serves.
@@ -263,7 +281,7 @@ impl Hosted {
                 paused: (calls::Status {}.on(&self.service).answered())
                     .is_some_and(|status| status.slot.paused()),
                 mode: served.mode,
-                deliverables: self.deliverables.clone().flatten(),
+                deliverables: self.limited(),
             },
             Holding::Joined { .. } => Hosting::Joined,
         };
@@ -1353,7 +1371,7 @@ impl Server {
             .find(|held| held.root == root)
             .map(|held| {
                 let other = held.works_on_other(ask.deliverables.as_ref());
-                let has = held.deliverables.clone().flatten();
+                let has = held.limited();
                 (held.served().is_none(), other, has)
             });
         if let Some((joined_here, other_deliverables, deliverables)) = held {
@@ -1412,7 +1430,7 @@ impl Server {
                     root: root.to_path_buf(),
                     asked_mismatch: None,
                     other_deliverables: held.works_on_other(deliverables.as_ref()),
-                    deliverables: held.deliverables.clone().flatten(),
+                    deliverables: held.limited(),
                 };
                 return Ok((held, told));
             }
@@ -1431,7 +1449,7 @@ impl Server {
                     job: JobHash::of(root),
                     root: root.to_path_buf(),
                     other_deliverables: held.works_on_other(deliverables.as_ref()),
-                    deliverables: held.deliverables.clone().flatten(),
+                    deliverables: held.limited(),
                 };
                 return Ok((held, told));
             }
@@ -1540,7 +1558,7 @@ impl Server {
                 after,
                 service: Connection::Local(service, self.session.caller.clone()),
                 holding: Holding::Served(ServedHost { socket, mode }),
-                deliverables: Some(deliverables.clone()),
+                deliverables: WorksOn::Said(deliverables.clone()),
             };
             let told = ServerTold::Started {
                 job: JobHash::of(root),
@@ -1561,7 +1579,7 @@ impl Server {
             root: root.to_path_buf(),
             asked_mismatch,
             other_deliverables: held.works_on_other(named.as_ref()),
-            deliverables: held.deliverables.clone().flatten(),
+            deliverables: held.limited(),
         };
         Ok(Some((held, told)))
     }
@@ -1632,7 +1650,7 @@ fn joined(root: &Resolved, client: HostClient) -> Hosted {
     let mode = status
         .as_ref()
         .map_or(HostMode::Background, |status| status.mode);
-    let deliverables = status.map(|status| status.deliverables);
+    let deliverables = status.map_or(WorksOn::Unsaid, |status| WorksOn::Said(status.deliverables));
     let after = newest(&service);
     Hosted {
         root: root.clone(),
