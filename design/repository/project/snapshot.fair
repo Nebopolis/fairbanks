@@ -89,7 +89,6 @@ pub opaque record Snapshot { tree: TreeId, files: map[RepoPath, BlobId] } where 
         settings = match self.settings() | Result.ok { @value } → value | _ → Settings {},
         version_differs = false,
         gone_ties = {},
-        broken_imports = {},
         to_look_at = {},
         stated = {}
       }
@@ -201,7 +200,6 @@ pub opaque record ProjectAt {
   settings: Settings,
   version_differs: bool,
   gone_ties: set[text],
-  broken_imports: set[text],
   to_look_at: set[text],
   stated: set[text],
   named_by_tests: map[text, set[text]] = {}
@@ -217,13 +215,8 @@ pub opaque record ProjectAt {
         where ¬ (names_of(self, node) ⊆ self.stated)
         · ProjectFinding.misnamed { node }
       )
-      ∪ (each part ∈ self.broken_imports · ProjectFinding.import { part })
     )
   )
-    rule findings_leave_out_no_broken_import must then (
-      ¬ self.version_differs
-      ⇒ (∀ part ∈ self.broken_imports · ProjectFinding.import { part } ∈ result)
-    )
     rule findings_say_which_tests_name_what_is_not_stated must then (
       ∀ node ∈ sets.keys(self.named_by_tests)
       · (
@@ -249,7 +242,6 @@ pub enum ProjectFinding =
   | misnamed { node: text }
   | ties { row: text }
   | unread { deliverable: NodeKey, layer: text }
-  | import { part: text }
 
 const kept_read: int = 4
 fn remembered(recent: list[BlobId], asked: BlobId) → list[BlobId] = take(

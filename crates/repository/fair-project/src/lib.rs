@@ -78,8 +78,6 @@ mod folder;
 mod history;
 /// The ids and names of the project with one parse each: a job, a land's key, a check and a model.
 mod ids;
-/// Pinned cross-project world-contract imports declared in the design's `meta/settings.toml`.
-mod imports;
 /// The land journal: the refs a land writes, the move with its `landed` mark, and the read-back after a restart.
 mod journal;
 /// The two layouts, and the conversions between the kinds of commit.
@@ -90,6 +88,8 @@ mod machine;
 mod merging;
 /// Commit messages as a stored format, with their trailers read once.
 mod message;
+/// Plain text files, read and written whole.
+mod plain;
 /// The small changes of a design that nothing it claims notices.
 mod poke;
 /// Named nodes of a scratch space taken into a project's design.

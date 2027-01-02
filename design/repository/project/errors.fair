@@ -11,6 +11,7 @@ pub opaque record ProjectError { why: ProjectFailed }
 enum ProjectFailed =
   | git { failure: Failure }
   | language
+  | imported { failure: Failure }
   | unreadable { failure: Failure }
   | unwritten { failure: Failure }
   | io_
@@ -28,19 +29,7 @@ enum ProjectFailed =
   | index
   | lift_refused
   | untied
-enum SettingFault =
-  | unread
-  | no_model
-  | no_branch
-  | no_layer
-  | too_large
-  | no_import_name
-  | no_import_path
-  | no_import_version
-  | import_version_mismatch
-  | import_cycle
-  | import_clash
-  | empty_orchestrator
+enum SettingFault = unread | no_model | no_branch | no_layer | too_large | empty_orchestrator
 fn failure_of(why: ProjectFailed) → Failure
   | {
     ProjectFailed.language,
@@ -59,6 +48,7 @@ fn failure_of(why: ProjectFailed) → Failure
   } → Failure.not_found
   | ProjectFailed.refused { etc } → Failure.refused
   | ProjectFailed.git { @failure } → failure
+  | ProjectFailed.imported { @failure } → failure
   | ProjectFailed.unreadable { @failure } → failure
   | ProjectFailed.unwritten { @failure } → failure
   | ProjectFailed.no_design { @failure } → failure

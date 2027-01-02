@@ -296,7 +296,7 @@ rule a_claim_ends_with_its_holder_or_its_files for claim_lifecycle must when (
   phase ∈ ClaimPhase.locked
   ∧ (ClaimEvent.holder_dies ∨ ClaimEvent.holder_execs ∨ ClaimEvent.files_removed)
 ) then phase' ∈ ClaimPhase.open
-rule a_restart_reads_the_claim_from_disk for claim_lifecycle must when process.process_event.restarted then file_lock.state' := lock_released(file_lock.state) ∧ phase' := phase_of(file_lock.state', stored)
+rule a_restart_reads_the_claim_from_disk for claim_lifecycle must when process.process_event.restarted then file_lock.state' ∈ { file_lock.state, lock_released(file_lock.state) } ∧ holder' := holder ∧ phase' := phase_of(file_lock.state', stored)
 rule a_restart_may_release_the_lock for claim_lifecycle may when process.process_event.restarted then file_lock.state' := lock_released(file_lock.state)
 rule a_crash_releases_the_holders_lock for claim_lifecycle must when process.process_event.crashed then file_lock.state' := lock_released(file_lock.state)
 rule a_restart_frees_the_checkout_while_its_record_stands for claim_lifecycle must when (

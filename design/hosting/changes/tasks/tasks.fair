@@ -1,6 +1,6 @@
 # fair
 via deliver.code { path = "../crates/carrying/fair-schedule", adopted = true, lang = rust }
-use std.graph { edge, most_without_a_cycle, next_of, shortest_path }
+use std.graph { edge, shortest_path }
 use std.sets
 use language { LayerName }
 use language.base { Failure, NonNeg, PartKey, RepoEntry, RepoPath }
@@ -670,34 +670,6 @@ pub component schedule
         ∧ adds_tasks(plan, plan', tasks, tasks', [pass_task(stage, batch)], [id])
       )
     )
-    rule add_pass_outcome may then (
-      match key_is_free(plan.tiles, batch_tile(stage, batch.part))
-      | false → (
-        plan' := plan
-        ∧ tasks' := tasks
-        ∧ (
-          result
-          := Result.err {
-            error = ScheduleError {
-              fault = ScheduleFault.key_taken { key = batch_tile(stage, batch.part).key }
-            }
-          }
-        )
-      )
-      | true → (
-        plan' := Plan { ...plan, tiles = plan.tiles ++ [batch_tile(stage, batch.part)] }
-        ∧ (
-          tasks'
-          := with_added_tasks(
-            Plan { ...plan, tiles = plan.tiles ++ [batch_tile(stage, batch.part)] },
-            tasks,
-            [pass_task(stage, batch)],
-            {}
-          )
-        )
-        ∧ result := Result.ok { value = TaskId { no = tasks.links.next } }
-      )
-    )
   pub effect add_audit(stage: PlanStage, part: UnitKey, audit: AuditTask) → Result[
     TaskId,
     ScheduleError
@@ -712,34 +684,6 @@ pub component schedule
       | Result.ok { value = @id } → (
         plan'.tiles = plan.tiles ++ [batch_tile(stage, part)]
         ∧ adds_tasks(plan, plan', tasks, tasks', [audit_task(stage, part, audit, [])], [id])
-      )
-    )
-    rule add_audit_outcome may then (
-      match key_is_free(plan.tiles, batch_tile(stage, part))
-      | false → (
-        plan' := plan
-        ∧ tasks' := tasks
-        ∧ (
-          result
-          := Result.err {
-            error = ScheduleError {
-              fault = ScheduleFault.key_taken { key = batch_tile(stage, part).key }
-            }
-          }
-        )
-      )
-      | true → (
-        plan' := Plan { ...plan, tiles = plan.tiles ++ [batch_tile(stage, part)] }
-        ∧ (
-          tasks'
-          := with_added_tasks(
-            Plan { ...plan, tiles = plan.tiles ++ [batch_tile(stage, part)] },
-            tasks,
-            [audit_task(stage, part, audit, [])],
-            {}
-          )
-        )
-        ∧ result := Result.ok { value = TaskId { no = tasks.links.next } }
       )
     )
   pub effect add_audit_consolidators(
@@ -774,47 +718,6 @@ pub component schedule
               ∧ (∀ `on` ∈ cluster_waits(ids, cluster, at) · tasks'.links.waits_on(id, `on`))
             )
             | (_, _) → false
-          )
-        )
-      )
-    )
-    rule add_audit_consolidators_outcome may when length(parts) = length(clusters) then (
-      match (
-        ∀ tile ∈ plan.tiles ++ (each part ∈ parts · batch_tile(stage, part))
-        · key_is_free(plan.tiles ++ (each part ∈ parts · batch_tile(stage, part)), tile)
-      )
-      | true → (
-        plan'
-        := Plan { ...plan, tiles = plan.tiles ++ (each part ∈ parts · batch_tile(stage, part)) }
-        ∧ (
-          tasks'
-          := with_added_tasks(
-            Plan { ...plan, tiles = plan.tiles ++ (each part ∈ parts · batch_tile(stage, part)) },
-            tasks,
-            consolidator_tasks(plan, stage, parts, clusters),
-            waits_among(added_ids(tasks, length(clusters)), clusters)
-          )
-        )
-        ∧ result := Result.ok { value = added_ids(tasks, length(clusters)) }
-      )
-      | false → (
-        plan' := plan
-        ∧ tasks' := tasks
-        ∧ (
-          result
-          := (
-            match first(
-              each part ∈ parts
-              where ¬ key_is_free(
-                plan.tiles ++ (each p ∈ parts · batch_tile(stage, p)),
-                batch_tile(stage, part)
-              )
-              · batch_tile(stage, part)
-            )
-            | none → Result.ok { value = [] }
-            | @taken → Result.err {
-              error = ScheduleError { fault = ScheduleFault.key_taken { key = taken.key } }
-            }
           )
         )
       )
@@ -871,112 +774,3 @@ fn consolidates(p: Plan, stage: PlanStage, entry: Task?, cluster: ConsolidatorCl
     )
   )
 )
-
-fn added_ids(was: NewTasks, n: NonNeg) → list[TaskId] = (
-  each at ∈ 0 .. n - 1 by at · TaskId { no = was.links.next + at }
-)
-
-fn consolidator_tasks(
-  p: Plan,
-  stage: PlanStage,
-  parts: list[UnitKey],
-  clusters: list[ConsolidatorCluster]
-) → list[Task] = (
-  each pair ∈ zip(parts, clusters)
-  · Task {
-    tile = batch_tile(stage, pair.0).key,
-    stale = each u ∈ covering_units(p, stage, pair.1.files) by u · u,
-    direction = Direction.carry,
-    why = [TaskWhy.consolidate],
-    audit = AuditTask.consolidate { pass = 1, files = pair.1.files, findings = pair.1.findings }
-  }
-)
-
-fn with_added_tasks(
-  p: Plan,
-  was: NewTasks,
-  added: list[Task],
-  asked: set[edge[TaskId]]
-) → NewTasks = linked_existing(
-  p,
-  was,
-  NewTasks {
-    entries = (
-      each id ∈ sets.keys(was.entries) ∪ sets.set_of(added_ids(was, length(added)))
-      · (
-        id,
-        match lookup(was.entries, id) | none → nth(added, id.no - was.links.next) | @task → task
-      )
-    ),
-    links = TaskGraph {
-      next = was.links.next + length(added),
-      nodes = (
-        was.links.nodes
-        ∪ sets.union_all(
-          each at ∈ 0 .. length(added) - 1
-          · (
-            match nth(added, at)
-            | none → {}
-            | @task → { waiting_node(TaskId { no = was.links.next + at }, task) }
-          )
-        )
-      )
-    }
-  },
-  sets.set_of(added_ids(was, length(added))),
-  asked
-)
-
-fn linked_existing(
-  p: Plan,
-  was: NewTasks,
-  base: NewTasks,
-  added: set[TaskId],
-  asked: set[edge[TaskId]]
-) → NewTasks = with_all_waits(
-  base,
-  most_without_a_cycle(
-    edges(was.links) ∪ asked,
-    sets.union_all(
-      each m ∈ base.links.nodes
-      where m.slot = TaskSlot.waiting
-      · (
-        each n ∈ base.links.nodes
-        where (
-          m.id ≠ n.id
-          ∧ (m.id ∈ added ∨ n.id ∈ added)
-          ∧ n.slot ≠ TaskSlot.closed
-          ∧ waits_between(p, m.id, n.id, base)
-        )
-        · edge { from = m.id, to = n.id }
-      )
-    )
-  )
-)
-
-fn with_all_waits(base: NewTasks, links: set[edge[TaskId]]) → NewTasks = NewTasks {
-  entries = (
-    each id ∈ sets.keys(base.entries)
-    · (
-      id,
-      match lookup(base.entries, id)
-      | none → none
-      | @task → (
-        match (∃ n ∈ base.links.nodes · n.id = id ∧ n.slot = TaskSlot.waiting)
-        | true → Task { ...task, deps = in_order(next_of(links, id)) }
-        | false → task
-      )
-    )
-  ),
-  links = TaskGraph {
-    next = base.links.next,
-    nodes = (
-      each n ∈ base.links.nodes
-      · (
-        match n.slot = TaskSlot.waiting
-        | true → Node { ...n, deps = next_of(links, n.id) }
-        | false → n
-      )
-    )
-  }
-}

@@ -244,7 +244,7 @@ path = "/home/me/people/design"
 version = "1.0"
 ```
 
-`use extra.people.oncall { rota }` then reads `rota` from its `oncall` folder. `path` is absolute or from this `design/`, and `version` is the one on line 1 of its `project.fair`. The projects it imports are mounted too, so a project has one name in every design that reads it, and imports form no cycle. The design check also proves, in the imported project, each node that a design names there and what that node reads. A failure is a `project.import` error here, with the finding. Failures elsewhere in that project are its own.
+`use extra.people.oncall { rota }` then reads `rota` from its `oncall` folder. `path` is absolute or from this `design/`, and `version` is the one on line 1 of its `project.fair`. The projects it imports are mounted too, so a project has one name in every design that reads it, and imports form no cycle. The design check also proves, in the imported project, each node that a design names there and what that node reads. A failure is an `imports.broken` error here, with the finding. Failures elsewhere in that project are its own.
 
 ## Reading the Output
 

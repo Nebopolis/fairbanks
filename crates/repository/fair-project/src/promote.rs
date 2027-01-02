@@ -25,7 +25,7 @@ use serde::Deserialize;
 
 use crate::error::GitResult as _;
 use crate::folder::DesignWrites;
-use crate::imports::{PlainText, read_plain};
+use crate::plain::{PlainText, read_plain};
 use crate::read::{DesignRead, Facts, Revision};
 use crate::said::Overlay;
 use crate::scratch::{CODE, ScratchRefused, alias_of};

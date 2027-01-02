@@ -9,14 +9,13 @@ use std::path::{Path, PathBuf};
 use fair_base::{FileWrites, FilesWrite as _, Name, RepoPath};
 use fair_checkout::Claimed;
 use fair_git::{Git, Landed};
-use fair_lang::{Design, LanguageVersion};
+use fair_lang::{Design, LanguageVersion, project_version};
 use fair_os::{Disk, Places, WorkingTree};
 use serde::Serialize;
 
 use crate::error::GitResult as _;
-use crate::imports::{PlainText, read_plain};
+use crate::plain::{PlainText, read_plain};
 use crate::{Folder, Opening, ProjectError, ProjectImport, ToolSaid};
-use fair_lang::project_version;
 
 /// The branch a scratch space is on, since a host commits on no default branch.
 const BRANCH: &str = "scratch";

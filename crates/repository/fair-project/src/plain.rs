@@ -1,6 +1,4 @@
-//! Plain UTF-8 file reading and writing used for design files on disk outside git trees
-//! (scratch creation and promotion). Named library imports (`[imports.<name>]`) are read
-//! through `fair-imports` and `fair-lang`.
+//! Plain UTF-8 files, read and written whole.
 
 use std::path::Path;
 
@@ -10,7 +8,7 @@ use fair_os::Disk;
 
 use crate::{ProjectError, ProjectFailed, SettingFault};
 
-/// Plain UTF-8 text, as this crate reads a file whole, such as an imported `project.fair`, and writes one.
+/// Plain UTF-8 text, as this crate reads a file whole, such as a scratch space's `project.fair`, and writes one.
 pub(crate) struct PlainText(pub(crate) String);
 
 impl Format for PlainText {

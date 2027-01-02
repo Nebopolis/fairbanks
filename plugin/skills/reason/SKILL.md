@@ -131,7 +131,7 @@ version = "1.0"
 
 Then `use extra.people.oncall { rota }` reads the `pub` node `rota` of that library's topic `oncall`. `version` is the language version on line 1 of its `project.fair`. A library that it imports is mounted too, under the name it has there, so give a library the same name everywhere.
 
-The check proves in that library what you name there and what those nodes read. A claim that does not stand there is a `project.import` error here, and its other claims are not your concern. Import the rule you rely on by name, since a rule beside a function you import is checked only when it sits under that function. The import reads the library's files as they are now, so a change there can break a claim here at the next check. A running host reads them when it starts.
+The check proves in that library what you name there and what those nodes read. A claim that does not stand there is an `imports.broken` error here, and its other claims are not your concern. Import the rule you rely on by name, since a rule beside a function you import is checked only when it sits under that function. The import reads the library's files as they are now, so a change there can break a claim here at the next check. A running host reads them when it starts.
 
 Keep a large subject as several libraries, each about one thing, with a small `pub` surface between them.
 
