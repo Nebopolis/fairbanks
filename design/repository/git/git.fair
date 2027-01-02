@@ -1,4 +1,6 @@
 # fair
+use std.wire { wire }
+use std.paths { absolute, path }
 via deliver.code { path = "../crates/repository/fair-git", adopted = true, lang = rust }
 use std.git { ref_in, takes_ref_step }
 use std.sets

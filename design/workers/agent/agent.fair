@@ -1,4 +1,6 @@
 # fair
+use std.wire { wire, name_of }
+use std.paths { join_path, path, path_text }
 via deliver.code { path = "../crates/agents/fair-agent", adopted = true, lang = rust }
 use std.strings
 use language.base { BranchName, ModelName, NonNeg, RepoDir, Tier, Unparsed, Word }
