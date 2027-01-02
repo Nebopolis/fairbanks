@@ -90,6 +90,8 @@ mod machine;
 mod merging;
 /// Commit messages as a stored format, with their trailers read once.
 mod message;
+/// The small changes of a design that nothing it claims notices.
+mod poke;
 /// Named nodes of a scratch space taken into a project's design.
 mod promote;
 /// What a project's files are read over, and the facts read of one set of files once each.
@@ -143,6 +145,7 @@ pub use merging::{
 };
 pub use message::CommitText;
 pub use message::{AnswerTrailer, NewMessage};
+pub(crate) use poke::PokeArgs;
 pub use promote::{Promoted, Promoting};
 pub(crate) use said::Overlay;
 pub use said::{ToolRefused, ToolSaid};
@@ -468,6 +471,8 @@ pub(crate) enum Mode {
 #[derive(Clone)]
 pub struct Opening {
     std: Std,
+    /// What decides the goals of each design, and tries its small changes.
+    each: fair_lang::EachBelow,
     /// The folders it leaves out are the caller's, and the runtime folder hides itself.
     caller: GitCaller,
 }
@@ -1136,6 +1141,13 @@ pub(crate) enum ToolOp {
         #[serde(default)]
         list: bool,
     },
+    /// Makes each small change of the design in turn, and lists those that no rule or type notices. Nothing the design claims rests on what such a change changes. Rules and attributes are not changed. Name a node or a folder, since a whole large design takes minutes.
+    Poke {
+        /// What to change.
+        #[command(flatten)]
+        #[serde(flatten)]
+        words: PokeArgs,
+    },
     /// The semantic diff by id to the design in another directory: renames, moves, edits, members, attributes.
     Diff {
         /// The design directory to compare with.
@@ -1416,6 +1428,8 @@ pub(crate) enum Asked {
     Stale,
     /// The nodes a change since `base`, or since the branch forked, left saying what they said.
     Same(Option<PathBuf>),
+    /// The small changes of the design that nothing notices.
+    Poke(PokeArgs),
     /// Code rows to remove from the ties table.
     Untie {
         /// The node.

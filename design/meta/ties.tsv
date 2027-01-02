@@ -4793,7 +4793,6 @@ atj2hh1a	8dwepmsg:src/resolve.rs	TiesAt::read_where	carries	worker	58b2c013.8c36
 atk4eggw	8dwepmsg:src/confirmed.rs	ConfirmedTable::look	carries	worker	0ebb6496.836bcc36
 atn3fgd0	gca7t70w:src/checkout.rs	Checkout::all	carries	worker	a16f8076.9d4ef4d8
 atv7a7ah	069ydpwm:src/reader/visible.rs	Visibility::reaches	carries	worker	ce825bf1.b6cb36cb
-atx2kd96	x72v04bd		none	worker		No item declares this record; its parts are held by the DesignOp::Poke variant in src/cli.rs.
 atz9qwwc	w79wcdya:src/trees.rs	Git::is_ancestor	carries	worker	f18f0ebe.9444fe13
 av2pcjpy	8jcq4knb:src/krate.rs	Crate::orphaned	carries	worker	3e63ab26.0097e116
 av3n59az	8dwepmsg:src/at.rs	FileAt::of	carries	worker	a2ee803c.1dfa3b16
@@ -4978,7 +4977,7 @@ b50xg1r0	8jcq4knb:src/comments.rs	is_src_module	carries	worker	cf544d0a.ff9e9d11
 b50xg1r0	8jcq4knb:src/krate.rs	refuse_kept_citations	carries	worker	cf544d0a.4ae97a31
 b50xg1r0	8jcq4knb:src/krate.rs	refuse_kept_citations_for_files	carries	worker	cf544d0a.ea48d024
 b50xg1r0	8jcq4knb:src/krate.rs	refuse_kept_citations_in	carries	worker	cf544d0a.8ee72904
-b577w40w	x72v04bd		none	worker		No item of this crate declares the record. The trial items in src/app/trials.rs (whole, poke, poke_changed, walk, blind) read its parts.
+b577w40w	x72v04bd		none	worker		No item of this crate declares the record. The trial items in src/app/trials.rs (whole, walk, blind) read its parts.
 b5gnwj42	2j0w16be:src/host/oversee.rs	Owner::pushed_on	carries	worker	20205617.a29d8e63
 b5gnwj42	2j0w16be:src/host/oversee.rs	Owner::waits_on_check	carries	worker	20205617.590ef269
 b5gnwj42	2j0w16be:src/host/oversee.rs	Owner::waits_on_person	carries	worker	20205617.c943d284
@@ -5270,6 +5269,15 @@ byjg2e60	fyqyefp0:src/mode.rs	HostMode::name	carries	worker	ab3fac74.6a22ba8e
 byjg2e60	fyqyefp0:src/mode.rs	HostMode::serves_step	carries	worker	ab3fac74.886f03b1
 byjg2e60	p0ar4fqj:Start a job		page	worker
 byjg2e60	wpbyxfje:Host modes		page	worker
+bykzx36t	zhes04n6:src/poke.rs	<PokesSaid as fmt::Display>::fmt	carries	worker
+bykzx36t	zhes04n6:src/poke.rs	Folder::poke	carries	worker
+bykzx36t	zhes04n6:src/poke.rs	PokesSaid	carries	worker
+bykzx36t	zhes04n6:src/poke.rs	keyed	carries	worker
+bykzx36t	zhes04n6:src/poke.rs	met_where	carries	worker
+bykzx36t	zhes04n6:src/poke.rs	poked	carries	worker
+bykzx36t	zhes04n6:src/poke.rs	poked_since	carries	worker
+bykzx36t	x72v04bd:tests/confirm.rs	an_edit_is_told_the_small_changes_it_left_unnoticed_itself	tests	worker
+bykzx36t	zhes04n6:src/tests.rs	a_poke_lists_what_nothing_notices_of_a_part_or_of_an_edit	tests	worker
 bynzv384	8jcq4knb:tests/crate.rs	skeleton_checks_sibling_seams_internal_interfaces_and_formats_canonically	tests	worker	edfb9fcd.32e8cea0	decision [rule:hosting.layers.code.r_a_struct_other_modules_read_can_be_made_and_read]: A struct siblings name needs a constructor and an inspector
 bypscm3v	q5t6hh3c:src/runtime.rs	Backends::launcher	carries	worker	3e31747c.17090d2c
 byvbnxsa	waqsy26z:src/lib.rs	NameUse	carries	worker	2967c1d0.653846e1
@@ -5684,6 +5692,7 @@ cs8kwdnt	zhes04n6:src/tool.rs	ProjectAt::node	carries	worker	67eb6a2f.7d662389
 cs8kwdnt	zhes04n6:src/tool.rs	ProjectAt::outline	carries	worker	67eb6a2f.5374a89f
 cs8kwdnt	zhes04n6:src/tool.rs	ProjectAt::read	carries	worker	67eb6a2f.f0d4277e
 cs8kwdnt	zhes04n6:src/tool.rs	ProjectAt::region	carries	worker	67eb6a2f.961036b1
+cs8kwdnt	zhes04n6:src/tool.rs	ProjectAt::region_of	carries	worker
 cs8kwdnt	zhes04n6:src/tool.rs	ProjectAt::render	carries	worker	67eb6a2f.48b1da35
 cs8kwdnt	zhes04n6:src/tool.rs	ProjectAt::untie	carries	worker	67eb6a2f.33ec47eb
 cs8kwdnt	zhes04n6:src/tool.rs	load_design	carries	worker	67eb6a2f.abc884d7
@@ -8731,7 +8740,6 @@ kwxtbtty	8dwepmsg:src/ties/mod.rs	TiesTable::rows_at	carries	worker	c4efa841.c3f
 kwxtbtty	8dwepmsg:src/ties/table.rs	TiesEdit::write_added	carries	worker	c4efa841.62c50257
 kwxtbtty	8dwepmsg:src/ties/table.rs	TiesEdit::write_stamped	carries	worker	c4efa841.b5c25368
 kwxtbtty	8dwepmsg:tests/ties/format.rs	table_round_trip_canonical_key_order_and_code_at_order	tests	worker	c4efa841.e7cdcf25
-kwxx6pt5	x72v04bd:src/app/trials.rs	keyed	carries	worker	3bce7461.1c86f1b4
 kwxx6pt5	x72v04bd:src/app/trials.rs	whole	carries	worker	3bce7461.26eabcc9
 kwz3xfsp	tnxt17yg:src/task.rs	<TaskWhy as std::fmt::Display>::fmt	carries	worker	332c5559.4d8d2198
 kwz3xfsp	tnxt17yg:src/task.rs	TaskWhy	carries	worker	332c5559.ad9a1579
@@ -10662,9 +10670,7 @@ r5gyx5v3	zhes04n6:src/folder.rs	<NoBase as fair_base::TypedText>::Ref	carries	wo
 r5gyx5v3	zhes04n6:src/folder.rs	<NoBase as fair_base::TypedText>::render	carries	worker	bcd877f0.ec92901f
 r5gyx5v3	zhes04n6:src/folder.rs	<NoBase as std::fmt::Display>::fmt	carries	worker	bcd877f0.a2393396
 r5gyx5v3	zhes04n6:src/folder.rs	Folder::checkout_dir	carries	worker	bcd877f0.44fd6c1e
-r5gyx5v3	zhes04n6:src/folder.rs	Folder::fork_base	carries	worker	bcd877f0.ce57ceab
 r5gyx5v3	zhes04n6:src/folder.rs	Folder::fork_before	carries	worker	bcd877f0.b62ff274
-r5gyx5v3	zhes04n6:src/folder.rs	Folder::forked	carries	worker	bcd877f0.4ac51966
 r5gyx5v3	zhes04n6:src/folder.rs	Folder::head_design	carries	worker	bcd877f0.af68cc1b
 r5gyx5v3	zhes04n6:src/folder.rs	NoBase	carries	worker	bcd877f0.ac085c61
 r5gyx5v3	zhes04n6:src/folder.rs	NoBaseReason	carries	worker	bcd877f0.3cd26ae0
@@ -11114,8 +11120,6 @@ sc6hse4q	8jcq4knb:src/ties.rs	<Ties as Decides<Crate>>::pass	carries	worker	ff39
 sc6hse4q	8jcq4knb:src/ties.rs	Answers::has_match	carries	worker	ff39d09d.e1e21973
 sc9wwtnh	ymc2c4be:src/plan.rs	<Placement as fmt::Display>::fmt	carries	worker	dc986e07.15a02612
 sc9wwtnh	ymc2c4be:src/plan.rs	Placement	carries	worker	dc986e07.26a9d586
-scp92q2g	x72v04bd:src/app/trials.rs	met_where	carries	worker	79c8525e.c992fd91
-scp92q2g	x72v04bd:src/app/trials.rs	poke	carries	worker	79c8525e.3aaa889e
 sd0x1jyy	tnxt17yg:src/doc_lints.rs	is_deferred_toml_key	carries	worker	ea107818.49723971
 sd2hx168	tnxt17yg:src/engine.rs	Lazy::shape	carries	worker	74a6749f.37adbf31
 sd2hx168	tnxt17yg:src/engine.rs	Lazy::units	carries	worker	74a6749f.6ddcfe70
@@ -11475,6 +11479,7 @@ tad8dbx9	fyqyefp0:src/events.rs	Event::id	carries	worker	3397755c.43ecc3c1
 tad8dbx9	fyqyefp0:src/events.rs	Event::new	carries	worker	3397755c.3e9c42b5
 taedqs2b	zhes04n6:src/check.rs	Opening::caller	carries	worker	dada53df.11404b2b
 taedqs2b	zhes04n6:src/check.rs	Opening::deciding_by	carries	worker	dada53df.a03fbfa5
+taedqs2b	zhes04n6:src/check.rs	Opening::each	carries	worker
 taedqs2b	zhes04n6:src/check.rs	Opening::keeping_checks	carries	worker	dada53df.04f79a2d
 taedqs2b	zhes04n6:src/check.rs	Opening::over	carries	worker	dada53df.88359519
 taedqs2b	zhes04n6:src/check.rs	Opening::std	carries	worker	dada53df.33c7a461
@@ -12513,6 +12518,7 @@ wfgwe9w5	zhes04n6:src/scratch.rs	Opening::read_space	carries	worker
 wfgwe9w5	zhes04n6:src/scratch.rs	Opening::scratch_spaces	carries	worker
 wfgwe9w5	zhes04n6:src/scratch.rs	stated_nodes	carries	worker
 wfxvaebz	2j0w16be:src/host/crew.rs	Member::returned	carries	worker	7518ab7e.b8bc0058
+wfyf04hn	zhes04n6:src/poke.rs	PokeArgs	carries	worker
 wgfky3p2	8gcqzn8f:src/imports.rs	InSlot::import_writes	carries	worker	b7ff3e14.fdfa749f
 wgfky3p2	8gcqzn8f:src/imports.rs	StateRead::import	carries	worker	b7ff3e14.d0c2547c
 wgfky3p2	8gcqzn8f:src/task.rs	StateRead::step	carries	worker	b7ff3e14.e903a632
@@ -13249,8 +13255,6 @@ xyx0fc3r	069ydpwm:src/reader/rust/slices.rs	strip_leading_space	carries	worker	d
 xyx0fc3r	069ydpwm:src/readers_tests.rs	rust_production_slice_rejects_code_attribute_and_syntax_edits	tests	worker	d81c648d.fb137c89	decision: code, attribute and syntax edits move the production slice
 xyx0fc3r	069ydpwm:src/readers_tests.rs	rust_slices_separate_production_test_and_comments	tests	worker	d81c648d.551d063d	decision: comment and test edits leave the production slice as it was
 xz899nb4	8jcq4knb:src/module_map.rs	<ModuleMap as Layer>::accept	carries	worker	8c48f1cd.2566146e
-xz93m9zz	x72v04bd:src/app/trials.rs	poke_changed	carries	worker	00664d83.d69cbfe5
-xz93m9zz	x72v04bd:tests/confirm.rs	an_edit_is_told_the_small_changes_it_left_unnoticed_itself	tests	worker	00664d83.01eb0b8f
 xza8e061	2j0w16be:src/host/edge/mod.rs	<Host as Service>::events	carries	worker	f580afdb.ab777845
 xza8e061	2j0w16be:src/host/edge/mod.rs	<Host as Service>::show	carries	worker	f580afdb.58affb6f
 xza8e061	2j0w16be:src/host/edge/mod.rs	<Host as Service>::status	carries	worker	f580afdb.850ac7fe
