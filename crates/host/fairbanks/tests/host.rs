@@ -11463,6 +11463,52 @@ fn a_hand_edit_a_limited_host_leaves_out_is_taken_by_the_next_host_that_works_on
 }
 
 #[test]
+fn a_hand_edit_a_limited_host_leaves_out_of_a_tooled_project_is_taken_once_its_branch_merged() {
+    const DOOR: &str = "docs/door.md";
+    let repo = Repo::shared("tooledleftout");
+    repo.write(DOOR, "# Door\n\n## Door\n\nfirst\n");
+    repo.git(&["add", "--all"]);
+    repo.git(&["commit", "--quiet", "-m", "Add the door"]);
+    let one = Job::add(&repo, "job1");
+    one.write("design/root.fair", &format!("{ROOT}{DOOR_DOC}"));
+    one.write(SETTINGS, TOOLED);
+    one.write("design/notes/pub.fair", &notes("notes"));
+    one.write("design/door/pub.fair", &door("door"));
+    let host = common::in_session(&one.0, given()).unwrap();
+    carry_all(&host, "first\n");
+    host.finish(common::MERGE).unwrap();
+    drop(host);
+
+    let two = Job::add(&repo, "job2");
+    let host = common::in_session_on(&two.0, given(), &["notes_guide"]).unwrap();
+    two.write(DOOR, "# Door\n\n## Door\n\nby hand\n");
+    common::git_in(
+        &two.0,
+        &["commit", "--quiet", "--all", "-m", "Edit the door"],
+    );
+    two.write("design/notes/pub.fair", &notes("jottings"));
+    let all = calls::Commit {
+        message: None,
+        paths: Vec::new(),
+    };
+    host.commit(all).unwrap();
+    assert_eq!(carry_all(&host, "second\n"), (1, 0));
+    assert!(repo_file(&two.0, ".fair/findings").contains("left-out-edit:"));
+    squash(&repo, "job2", &[]);
+    host.finish(common::MERGE).unwrap();
+    drop(host);
+
+    let three = Job::add(&repo, "job3");
+    let host = common::in_session(&three.0, given()).unwrap();
+    let next = host.step(calls::Step {}).unwrap().next;
+    let NextStep::Task { brief, .. } = next else {
+        panic!("the edit is owed: {next:?}");
+    };
+    let brief = common::heard(&brief);
+    assert!(brief.contains(DOOR), "{brief}");
+}
+
+#[test]
 fn a_limited_host_whose_word_a_rename_orphans_fails_its_design_check() {
     let (repo, host) = two_pages("orphaned");
     assert_eq!(carry_all(&host, "first\n"), (1, 1));

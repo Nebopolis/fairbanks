@@ -515,6 +515,7 @@ impl StoryNotes {
         let mut draft = layer(StoryLayer::Draft, Vec::new(), true, &[], self);
         draft.reads = NodesRead::Own;
         draft.grant_dir = variant == StoryVariant::DirDrafts;
+        draft.back = draft.grant_dir && self.back;
         draft.wake_reads = (variant == StoryVariant::WakeReads).then(|| {
             "notes/summary.txt"
                 .parse()
@@ -882,7 +883,7 @@ impl Layer for NoteLayer {
         Some(self)
     }
 
-    /// The summary layer states each line of the project's `unchecked.txt` as a gap in the tool at the line of the node `color`, which its unit reads.
+    /// The summary layer states each line of the project's `unchecked.txt` as a gap in the tool at the line of the node `color`, which its unit reads; but `wrong` as an error, and `fails` as its own failure.
     fn check(
         &self,
         over: &Over<'_>,
@@ -900,6 +901,9 @@ impl Layer for NoteLayer {
         };
         if let Some(Whole(text)) = over.files().read_as::<Whole>(&UNCHECKED)?.present()? {
             for line in text.lines() {
+                if line == "fails" {
+                    return Err(LayerError::unanswered("the check fails".to_owned()));
+                }
                 if line == "wrong" {
                     let code = NoteFinding::Wrong.declared();
                     found.finding(code, fair_base::said!(line));
@@ -913,8 +917,18 @@ impl Layer for NoteLayer {
     }
 }
 
-/// The engine's answers, but that a cascade's removals are heard.
+/// The engine's answers, but that a layer that writes its whole folder carries a file added there back, and that a cascade's removals are heard.
 impl ReadsEdits<NoteShape> for NoteLayer {
+    fn addition_carries_back(
+        &self,
+        _: &Over<'_>,
+        _: &NoteShape,
+        _: &UnitKey,
+        _: &RepoPath,
+    ) -> Result<bool, LayerError> {
+        Ok(self.grant_dir)
+    }
+
     fn forced(
         &self,
         _: &Over<'_>,

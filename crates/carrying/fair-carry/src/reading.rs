@@ -14,11 +14,13 @@ use fair_project::{
     FileMode, Given, OnLine, ProjectAt, Repository, Snapshot, TreeFile, Unlanded, ViewCommit,
 };
 use fair_propagate::{CarryRecord, LayerUnit, Row, Rows, Works, kinds};
-use fair_ties::{CodeRole, Moves, Tie, TieRole, TiesEdit};
+use fair_ties::{CodeRole, Moves, Tie, TieRole, TiesEdit, TiesTable};
 use serde::{Deserialize, Serialize};
 
 use crate::answered::Answered;
+use crate::change::RowsJudged;
 use crate::error::Carried;
+use crate::left_out;
 use crate::same::{SaysSame, nodes_said, says_what_it_said};
 use crate::slot::{ReadingSpan, Slot};
 use crate::state::{EditOwes, StateFoundKind, StateRead};
@@ -474,6 +476,8 @@ pub(crate) struct CheckedReading {
 pub(crate) struct Follow {
     /// Tie rows the commits lost, hand edits no layer carries back, each node whose rows of the ties table they moved and no layer judges, and the design check's new findings.
     opened: Vec<Row>,
+    /// The left-out rows of ties edits that wait for this host and ask nothing of it.
+    took: Vec<fair_propagate::RowId>,
     /// The hand edits no layer carries back, or that ask nothing of the design, each at the blob the follow read, which a rows commit records.
     kept: Vec<(RepoPath, Option<fair_base::BlobId>)>,
     /// What the commits left saying what it said.
@@ -1090,9 +1094,19 @@ impl StateRead<'_> {
         let mut opened: Vec<Row> = moves.asked.iter().map(lost_row).collect();
         opened.extend(new_findings(design, &lost, &open));
         let record = CarryRecord::at(&after, engine.layers())?;
-        let whole = engine.whole_works(&after, found)?;
+        let all = engine.active().map(|_| engine.whole());
+        let whole = match &all {
+            Some(all) => Some(whole_read(
+                all,
+                repository,
+                &taken.from,
+                (&after, found),
+                &rows,
+            )?),
+            None => None,
+        };
         let edits = HandEdits {
-            whole: whole.as_ref(),
+            whole: whole.as_ref().map(|(at, works)| (at, works)),
             repository,
             before: &before,
             at: &after_at,
@@ -1106,30 +1120,23 @@ impl StateRead<'_> {
             edits.read((path, file.as_ref()), origins.get(path).copied(), &mut left)?;
         }
         opened.extend(left.opened);
-        let judged =
-            crate::change::RowsJudged::of(&works, &rows, after_at.at(), answered.compared());
-        // A node the layers of a left-out deliverable judge is not one no layer carries back.
-        // The host's own works, read with the edit's rows, and the whole engine's must both leave a node unjudged.
-        let unjudged: BTreeSet<_> = match &whole {
-            None => judged.unjudged.clone(),
-            Some(all) => {
-                let by_all =
-                    crate::change::RowsJudged::of(all, &rows, after_at.at(), answered.compared());
-                (judged.unjudged.intersection(&by_all.unjudged).copied()).collect()
-            }
+        let whole_works = whole.as_ref().map(|(_, works)| works);
+        let ties = TiesRead {
+            engine,
+            works: &works,
+            whole: whole_works,
+            at: after_at.at(),
+            answered: &answered,
+            from: &taken.from,
         };
-        opened.extend((unjudged.iter()).map(|node| unjudged_row(*node, &taken.from)));
+        let (judged, took) = ties.read(&rows, before.ties()?, &open, &mut opened);
         let back_rows = !rows.is_empty() && !judged.units.is_empty();
         let carry = design_changed(before_at.design(), after_at.at().design())
             || !rows.is_empty()
             || moves.has_moved()
             || triggers_writes(engine, &after_at, &works, &changed);
         let asks = EditOwes::of_follow(left.fresh, left.back, back_rows, carry);
-        let seen = engine.found_of(
-            after_at.at().design(),
-            || after.at().ok(),
-            || Some(design.clone()),
-        );
+        let seen = engine.found_of(after_at.at().design(), &after, || Some(design.clone()));
         let shows = seen.as_ref().map_or(found, |seen| &seen.found);
         let alone = changed.iter().all(is_design_text);
         let same = left_same(
@@ -1141,6 +1148,7 @@ impl StateRead<'_> {
         )?;
         Ok(Follow {
             opened,
+            took,
             kept: left.kept,
             same,
             asks,
@@ -1166,6 +1174,72 @@ struct Edits {
     opened: Vec<Row>,
 }
 
+/// The project at `after` as `all`, the whole engine of a limited host, reads it, with its works, those that `rows` reached at `from` among them.
+fn whole_read<'a>(
+    all: &'a Engine,
+    repository: &Repository,
+    from: &ViewCommit,
+    (after, found): (&'a Snapshot<'_>, &'a Found),
+    rows: &TiesEdit,
+) -> Result<(Revision<'a>, Works), CarryError> {
+    let at = all.read(after.at()?, found);
+    let mut works = Engine::works(&at)?;
+    if !rows.is_empty() {
+        let routed = all.routed_layers(&rows.rows().map(Tie::role).collect());
+        works.read_before(&all.works_before(repository, from, &routed, found)?);
+    }
+    Ok((at, works))
+}
+
+/// What a follow reads an edit of the ties table against.
+struct TiesRead<'f> {
+    engine: &'f Engine,
+    works: &'f Works,
+    /// The works of the whole engine, on a limited host.
+    whole: Option<&'f Works>,
+    at: &'f ProjectAt<'f>,
+    answered: &'f Answered<'f>,
+    /// Where the edit began.
+    from: &'f ViewCommit,
+}
+
+impl TiesRead<'_> {
+    /// Who judges `rows`, which the edit's commits wrote and removed of the table `was`, and each row of `open` that waited for this host to read them and asks nothing of it; adds to `opened` a row for each node that no layer judges, or that one a limited host leaves out does.
+    fn read(
+        &self,
+        rows: &TiesEdit,
+        was: &TiesTable,
+        open: &Rows,
+        opened: &mut Vec<Row>,
+    ) -> (RowsJudged, Vec<fair_propagate::RowId>) {
+        let compared = self.answered.compared();
+        let design = self.at.design();
+        let judged = RowsJudged::of(self.works, rows, self.at, compared);
+        let unjudged: BTreeSet<_> = match self.whole {
+            None => judged.unjudged.clone(),
+            Some(all) => {
+                let by_all = RowsJudged::of(all, rows, self.at, compared);
+                opened.extend(
+                    (by_all.pairs.iter())
+                        .filter(|(deliverable, _)| !self.engine.works_on(design, *deliverable))
+                        .map(|(deliverable, node)| {
+                            left_out::ties_row(*node, *deliverable, self.from, was)
+                        }),
+                );
+                // The host's own works and the whole engine's must both leave a node unjudged.
+                (judged.unjudged.intersection(&by_all.unjudged).copied()).collect()
+            }
+        };
+        opened.extend((unjudged.iter()).map(|node| unjudged_row(*node, self.from)));
+        let took = left_out::of_ties(self.engine, design, open, rows)
+            .into_iter()
+            .filter(|(_, node, deliverable)| !judged.pairs.contains(&(*deliverable, *node)))
+            .map(|(id, _, _)| id)
+            .collect();
+        (judged, took)
+    }
+}
+
 /// What a follow reads a hand edit against.
 struct HandEdits<'f> {
     repository: &'f Repository,
@@ -1173,8 +1247,8 @@ struct HandEdits<'f> {
     at: &'f Revision<'f>,
     works: &'f Works,
     record: &'f CarryRecord,
-    /// The works of the whole engine, on a limited host.
-    whole: Option<&'f Works>,
+    /// The project as the whole engine reads it, with its works, on a limited host.
+    whole: Option<(&'f Revision<'f>, &'f Works)>,
     /// Where the edit began.
     from: &'f ViewCommit,
     answered: &'f Answered<'f>,
@@ -1195,15 +1269,25 @@ impl HandEdits<'_> {
         }
         let writers = self.works.writers(path);
         let Some((first, _)) = writers.first() else {
-            // The record keeps the carried blob, so a host that works on the output still finds the edit.
-            if carried.is_some() && self.whole.is_some_and(|all| !all.writers(path).is_empty()) {
-                left.opened.push(left_out_row(path, self.from));
+            if let Some((at, works)) = self.whole {
+                let writers = works.writers(path);
+                // The record keeps the carried blob, so a host that works on the output still finds the edit.
+                let waits = match carried {
+                    Some(_) => file.is_none() || !stands(&writers, origin),
+                    None => self.adds(at, &writers, (path, file), origin)?,
+                };
+                if waits {
+                    let owners: BTreeSet<NodeKey> =
+                        writers.iter().map(|(stage, _)| stage.deliverable).collect();
+                    (left.opened).extend(
+                        (owners.iter()).map(|key| left_out::file_row(path, *key, self.from)),
+                    );
+                }
             }
             return Ok(());
         };
         let upstream = origin.is_some_and(|origin| origin.stands());
-        let stands =
-            upstream && (writers.iter()).any(|(stage, _)| stage.layer.facts().stands_with_edit);
+        let stands = stands(&writers, origin);
         let blobs = if let Some(carried) = carried {
             let was = carried.blob().clone();
             if !writers_carry_back(self.at, self.works, &writers, now.is_some())? || stands {
@@ -1222,11 +1306,7 @@ impl HandEdits<'_> {
                 now: now.clone(),
             }
         } else if let Some(file) = file
-            && origin.is_some()
-            && !stands
-            && !file.mode.is_symlink()
-            && self.before.blob(path)?.is_none()
-            && addition_carries_back(self.at, self.record, &writers, path)?
+            && self.adds(self.at, &writers, (path, Some(file)), origin)?
         {
             EditBlobs::Added {
                 now: file.blob.clone(),
@@ -1249,6 +1329,27 @@ impl HandEdits<'_> {
         }
         Ok(())
     }
+
+    /// Whether `file`, from where `origin` says it comes, is new at `path` and one that a layer of `writers`, which `at` reads, carries back.
+    fn adds(
+        &self,
+        at: &Revision<'_>,
+        writers: &[(&Stage, &UnitKey)],
+        (path, file): (&RepoPath, Option<&TreeFile>),
+        origin: Option<CommitOrigin>,
+    ) -> Result<bool, CarryError> {
+        Ok(file.is_some_and(|file| !file.mode.is_symlink())
+            && origin.is_some()
+            && !stands(writers, origin)
+            && self.before.blob(path)?.is_none()
+            && addition_carries_back(at, self.record, writers, path)?)
+    }
+}
+
+/// Whether an edit from where `origin` says stands as upstream made it, by a layer of `writers`.
+fn stands(writers: &[(&Stage, &UnitKey)], origin: Option<CommitOrigin>) -> bool {
+    origin.is_some_and(|origin| origin.stands())
+        && (writers.iter()).any(|(stage, _)| stage.layer.facts().stands_with_edit)
 }
 
 /// What the edit from `before` to `after`, each with the findings its pages show, left saying what it said, `nodes` being what is left of what each node it changed said: its nodes; and each unit it made or whose inputs it moved, and asks nothing of. Where it changed the design's text `alone` and left all of it so, that is every unit it did not make, whatever of that text its layer reads. Else it is each unit of a layer that ties code to nodes, where `answered` holds each node it derives from otherwise, and where someone compared each node of a unit it made.
@@ -1393,6 +1494,7 @@ impl Carrying {
             state.tip.set(Some(follow.head), &mut state.clock);
         }
         if !follow.opened.is_empty()
+            || !follow.took.is_empty()
             || !follow.kept.is_empty()
             || !follow.same.is_empty()
             || !follow.agreed.is_empty()
@@ -1402,6 +1504,7 @@ impl Carrying {
                 waiting.agree(node, fold);
             }
             waiting.add(follow.opened);
+            waiting.take(follow.took);
             waiting.says_same(follow.same);
             for (path, blob) in follow.kept {
                 waiting.keep(path, blob);
@@ -1564,17 +1667,6 @@ fn lost_row(tie: &Tie) -> Row {
         .suggesting(fair_base::CitedText::from(
             "Point the row at the code, or remove it.",
         ));
-    fair_propagate::row_of_noted(&noted)
-}
-
-/// The row of a hand edit of an output a limited host leaves out.
-fn left_out_row(path: &RepoPath, from: &ViewCommit) -> Row {
-    let text = format!(
-        "{path} was edited after {from}, and this host leaves its deliverable out. The next host that works on it takes the edit."
-    );
-    let found = fair_base::FindingKind::from(fair_base::ReportKind::CONCRETE_EDIT_NEEDED);
-    let at = RowAt::Path(path.clone());
-    let noted = Noted::new(&kinds::LEFT_OUT_EDIT, at, found, fair_base::said!(&text));
     fair_propagate::row_of_noted(&noted)
 }
 

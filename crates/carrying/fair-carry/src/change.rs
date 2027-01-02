@@ -1019,6 +1019,8 @@ impl<'c> ChangeView<'c> {
 pub(crate) struct RowsJudged {
     pub(crate) units: BTreeSet<LayerUnit>,
     pub(crate) unjudged: BTreeSet<Option<NodeKey>>,
+    /// Each node whose row such a unit judges, after that unit's deliverable.
+    pub(crate) pairs: BTreeSet<(NodeKey, NodeKey)>,
 }
 
 impl RowsJudged {
@@ -1034,6 +1036,7 @@ impl RowsJudged {
             return RowsJudged {
                 units: BTreeSet::new(),
                 unjudged: BTreeSet::new(),
+                pairs: BTreeSet::new(),
             };
         }
         let judges: Vec<_> = works
@@ -1042,6 +1045,7 @@ impl RowsJudged {
             .collect();
         let mut units = BTreeSet::new();
         let mut unjudged = BTreeSet::new();
+        let mut pairs = BTreeSet::new();
         let rows = edit
             .removed()
             .filter(|tie| {
@@ -1061,6 +1065,7 @@ impl RowsJudged {
                     let reached = work.units_reaching(node);
                     if !reached.is_empty() {
                         any = true;
+                        pairs.insert((stage.deliverable, node));
                         for unit in reached {
                             units.insert(LayerUnit::of(stage, unit.clone()));
                         }
@@ -1071,7 +1076,11 @@ impl RowsJudged {
                 unjudged.insert(tie.node());
             }
         }
-        RowsJudged { units, unjudged }
+        RowsJudged {
+            units,
+            unjudged,
+            pairs,
+        }
     }
 }
 

@@ -62,9 +62,9 @@ pub mod kinds {
         reviewer_closes: false,
         seen: Seen::ByPlace,
     };
-    /// A row of a hand edit of an output a limited host leaves out, which stays until a host that works on it takes the edit: `left-out-edit`.
+    /// A hand edit of a file or of tie rows that a limited host leaves to the deliverable its detail names, which stays until a host that works on that deliverable takes the edit: `left-out-edit:`.
     pub static LEFT_OUT_EDIT: RowKind = RowKind {
-        head: fair_base::fixed!(RowHead, "left-out-edit"),
+        head: fair_base::fixed!(RowHead, "left-out-edit:"),
         rechecked: true,
         land_opens: false,
         joins: Joins::Never,
@@ -260,6 +260,43 @@ impl fair_base::Word for RowCause {
     }
 }
 
+/// What a hand edit that a limited host leaves out waits for, the detail of its row: the deliverable, and for tie rows the hash of what they said before the edit. Its text is the key, with a colon and the hash after it where it has one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LeftTo {
+    /// The deliverable whose host takes the edit.
+    pub deliverable: NodeKey,
+    /// What the node's rows of that deliverable said before the edit; none for a file, whose record says it.
+    pub before: Option<ShortHash>,
+}
+
+impl fair_base::Word for LeftTo {
+    fn word(&self) -> impl std::fmt::Display + '_ {
+        std::fmt::from_fn(move |f| {
+            write!(f, "{}", self.deliverable.word())?;
+            match self.before {
+                Some(hash) => write!(f, ":{}", hash.word()),
+                None => Ok(()),
+            }
+        })
+    }
+}
+
+impl FromStr for LeftTo {
+    type Err = Unparsed;
+
+    fn from_str(text: &str) -> Result<LeftTo, Unparsed> {
+        let refused = || Unparsed::new("deliverable a left-out edit waits for", text);
+        let (key, before) = match text.split_once(':') {
+            Some((key, hash)) => (key, Some(hash.parse().map_err(|_| refused())?)),
+            None => (text, None),
+        };
+        Ok(LeftTo {
+            deliverable: key.parse().map_err(|_| refused())?,
+            before,
+        })
+    }
+}
+
 /// What a reported row's place held when the report was made, which a later tip is read against: the code its node's rows tie ([`fair_ties::TiesAt::code_shown`]), what the design says of a node that no code is tied to ([`fair_project::Compared::seen`]), or its file's blob by the short hash of its id. Saved as `code:`, `design:` or `file:` and the hash, `-` for none.
 #[derive(Clone, Debug, PartialEq, Eq, fair_base::Leaf, fair_base::SavedWord)]
 pub(crate) enum SpokeOf {
@@ -442,6 +479,27 @@ impl Row {
         let head = kinds::UNCHANGED.head.to_string();
         let fold = self.cause.as_str().strip_prefix(head.as_str())?;
         Some((self.at.node()?, fold.parse().ok()?))
+    }
+
+    /// What a `left-out-edit:` row waits for, none for a row of another kind.
+    #[must_use]
+    pub fn left_to(&self) -> Option<LeftTo> {
+        let head = kinds::LEFT_OUT_EDIT.head.to_string();
+        self.cause
+            .as_str()
+            .strip_prefix(head.as_str())?
+            .parse()
+            .ok()
+    }
+
+    /// Whether `later`, a `left-out-edit:` row of the same place and deliverable, says nothing more than it: it knows what stood there before the first edit.
+    #[must_use]
+    pub fn covers(&self, later: &Row) -> bool {
+        self.at == later.at
+            && matches!(
+                (self.left_to(), later.left_to()),
+                (Some(held), Some(new)) if held.deliverable == new.deliverable
+            )
     }
 
     /// What is open, by its teller.
@@ -875,8 +933,11 @@ impl Rows {
         Ok(outdated)
     }
 
-    /// Adds `row`, joining an open row of its id as its kind in `kinds` joins.
+    /// Adds `row`, joining an open row of its id as its kind in `kinds` joins; not one that an open row covers.
     pub fn add(&mut self, mut row: Row, kinds: &RowKinds) {
+        if row.left_to().is_some() && self.0.values().any(|open| open.covers(&row)) {
+            return;
+        }
         row.text = cell(&row.text);
         row.suggested = cell(&row.suggested);
         let id = row.id();
@@ -977,6 +1038,13 @@ impl Rows {
             !over
         });
         closed
+    }
+
+    /// Takes the rows `ids` names off the open ones, and gives them.
+    pub fn take<'i>(&mut self, ids: impl IntoIterator<Item = &'i RowId>) -> Vec<Row> {
+        (ids.into_iter())
+            .filter_map(|id| self.0.remove(id))
+            .collect()
     }
 
     /// Closes the rows `closes` names, each with why, as its closer sent it, and gives them.

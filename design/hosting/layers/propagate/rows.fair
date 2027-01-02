@@ -21,7 +21,7 @@ RowKind cascade_dropped { head = "dropped-cascade:", rechecked = true }
 RowKind dropped { head = "dropped:" }
 RowKind hand_edit { head = "hand-edit", written_over = WrittenOver.always }
 RowKind left_out_edit {
-  head = "left-out-edit",
+  head = "left-out-edit:",
   rechecked = true,
   written_over = WrittenOver.always
 }
@@ -202,6 +202,10 @@ rule r_a_joined_row_keeps_each_file_it_asked_an_edit_of must then (
     · a.targets ≠ none ⇒ added(a, b, j).targets ≠ none ∧ targets_of(a) ⊆ targets_of(added(a, b, j))
   )
 )
+
+section what_a_left_out_edit_waits_for
+
+pub record LeftTo { deliverable: NodeKey, said: ShortHash? }
 
 section when_what_a_row_speaks_of_moved_on
 
