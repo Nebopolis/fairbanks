@@ -67,10 +67,10 @@ impl Opening {
 }
 
 impl ProjectAt<'_> {
-    /// The project's own findings of this revision for the design check: the ties table's findings over the code, and what the design rests on in an import that does not stand there.
+    /// The project's own findings of this revision for the design check: the ties table's findings over the code.
     ///
     /// # Errors
-    /// A file a row of the ties table names does not read, or an imported project does not read over its own imports.
+    /// A file a row of the ties table names does not read.
     pub fn findings(&self) -> Result<Vec<StatedFinding<FindingCites>>, ProjectError> {
         if self.design.has_version_mismatch() {
             return Ok(Vec::new());
@@ -79,7 +79,6 @@ impl ProjectAt<'_> {
         let mut found: Vec<_> = ties.into_iter().map(StatedFinding::widen).collect();
         found.extend(self.confirmation_findings()?);
         found.extend(self.reason_findings());
-        found.extend(self.language.import_findings(self.design)?);
         Ok(found)
     }
 

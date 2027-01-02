@@ -421,7 +421,7 @@ impl Folder {
         let read = DesignRead::of(&self.language, edit.files().clone());
         let settings = self.facts.own_settings(&self.language)?;
         let table = self.facts.own_ties()?;
-        let written = self.facts.at((&self.language, &read), settings, table);
+        let written = self.facts.at(&read, settings, table);
         let ties = written.tie_lifted(lifted.ties())?;
         Ok(FolderLift {
             writes: DesignWrites {
@@ -548,7 +548,7 @@ impl Folder {
             Ok(read.lying_at(self.home.clone()))
         })?;
         Ok(facts.at(
-            (&self.language, design),
+            design,
             facts.own_settings(&self.language)?,
             facts.own_ties()?,
         ))

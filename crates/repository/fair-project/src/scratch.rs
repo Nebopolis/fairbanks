@@ -14,8 +14,9 @@ use fair_os::{Disk, Places, WorkingTree};
 use serde::Serialize;
 
 use crate::error::GitResult as _;
-use crate::imports::{Imports, PlainText, project_version, read_plain};
+use crate::imports::{PlainText, read_plain};
 use crate::{Folder, Opening, ProjectError, ProjectImport, ToolSaid};
+use fair_lang::project_version;
 
 /// The branch a scratch space is on, since a host commits on no default branch.
 const BRANCH: &str = "scratch";
@@ -606,10 +607,7 @@ impl Opening {
                     let mut with: BTreeMap<Name, ProjectImport> = imports.clone();
                     with.insert(
                         code.alias.clone(),
-                        ProjectImport {
-                            path: theirs.clone(),
-                            version,
-                        },
+                        ProjectImport::new(theirs.clone(), version),
                     );
                     match self.reads(&design, &with) {
                         Ok(()) => {
@@ -644,8 +642,8 @@ impl Opening {
 
     /// Whether this build reads the projects `imports` names for the design at `design`, or why not, in its words.
     fn reads(&self, design: &Path, imports: &BTreeMap<Name, ProjectImport>) -> Result<(), String> {
-        let read = Imports::read(design, imports, self.std()).map_err(|why| why.to_string())?;
-        (self.std().with_imports(read.files()))
+        let libraries = fair_imports::follow(design, imports).map_err(|why| why.to_string())?;
+        (self.std().with_libraries(&libraries))
             .map(|_| ())
             .map_err(|why| why.to_string())
     }

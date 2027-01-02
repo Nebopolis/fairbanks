@@ -8,7 +8,7 @@ use crate::{
     CheckoutFollow, DesignEnded, DesignFinished, DesignMerge, DesignOutcome, Followed, GitError,
     ProjectError, ProjectFailed, ProjectRefused, SettingFault, Took, TookAs, Wanted,
 };
-use fair_base::{CallAgain, Failure, OwnWords as _, RepoPath, Unreadable};
+use fair_base::{CallAgain, Fails as _, Failure, OwnWords as _, RepoPath, Unreadable};
 
 /// A file of the project's own at `path` did not read or write.
 pub(crate) fn io(path: &std::path::Path, err: &std::io::Error) -> ProjectError {
@@ -27,6 +27,7 @@ impl fair_base::Fails for ProjectError {
             ProjectFailed::Lift(why) => why.failure(),
             ProjectFailed::Unparsed(why) => why.failure(),
             ProjectFailed::NoDesign(why) => why.failure(),
+            ProjectFailed::Import(why) => why.failure(),
             ProjectFailed::Language(_)
             | ProjectFailed::Settings { .. }
             | ProjectFailed::UserSettings { .. }
@@ -53,6 +54,7 @@ impl ProjectError {
             ProjectFailed::Unwritten(why) => why.file(),
             ProjectFailed::Lift(why) => why.file(),
             ProjectFailed::Git(why) => why.file(),
+            ProjectFailed::Import(why) => why.file(),
             ProjectFailed::Settings { file, .. } => Some(file),
             ProjectFailed::Language(_)
             | ProjectFailed::Io { .. }
@@ -78,6 +80,7 @@ impl ProjectError {
             ProjectFailed::Refused(why) => why.again(),
             ProjectFailed::Git(_)
             | ProjectFailed::Language(_)
+            | ProjectFailed::Import(_)
             | ProjectFailed::Unreadable(_)
             | ProjectFailed::Unwritten(_)
             | ProjectFailed::Io { .. }
@@ -137,6 +140,41 @@ impl From<fair_lang::Error> for ProjectError {
     }
 }
 
+/// Wraps `fair_lang::ImportError` so [`ProjectFailed`] keeps `PartialEq` and `Eq`.
+#[derive(Clone, Debug)]
+pub(crate) struct ImportFault(Box<fair_lang::ImportError>);
+
+impl ImportFault {
+    pub(crate) fn failure(&self) -> Failure {
+        self.0.failure()
+    }
+
+    pub(crate) fn file(&self) -> Option<&RepoPath> {
+        self.0.file()
+    }
+
+    pub(crate) fn inner(&self) -> &fair_lang::ImportError {
+        &self.0
+    }
+}
+
+impl PartialEq for ImportFault {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.failure() == other.0.failure()
+            && self.0.file() == other.0.file()
+            && self.0.line() == other.0.line()
+            && self.0.to_string() == other.0.to_string()
+    }
+}
+
+impl Eq for ImportFault {}
+
+impl From<fair_lang::ImportError> for ProjectError {
+    fn from(why: fair_lang::ImportError) -> ProjectError {
+        ProjectError(ProjectFailed::Import(ImportFault(Box::new(why))))
+    }
+}
+
 /// A ties table that still holds conflict markers does not read, by the file's own fault.
 impl From<fair_ties::Unresolved> for ProjectError {
     fn from(why: fair_ties::Unresolved) -> ProjectError {
@@ -155,6 +193,7 @@ impl From<ProjectRefused> for ProjectError {
 fair_base::error!(ProjectError(ProjectFailed): fair_lang::FindingCites {
     ProjectFailed::Git(why) => [source(why)],
     ProjectFailed::Language(why) => [source(why)],
+    ProjectFailed::Import(why) => [source(why.inner())],
     ProjectFailed::Unreadable(why) => [source(why)],
     ProjectFailed::Unwritten(why) => [source(why)],
     ProjectFailed::Io { path, kind } => [text(path.display()), ": ", text(kind)],
@@ -188,21 +227,6 @@ fair_base::error!(SettingFault: fair_lang::FindingCites {
     SettingFault::NoBranch(why) => [source(why)],
     SettingFault::NoLayer(why) => [source(why)],
     SettingFault::TooLarge { key, gib } => [text(key), " = ", text(gib), " is more bytes than this machine counts"],
-    SettingFault::NoImportName(why) => [source(why)],
-    SettingFault::NoImportPath => ["an import's path is empty"],
-    SettingFault::NoImportVersion(why) => [source(why)],
-    SettingFault::ImportVersionMismatch { alias, expected, found } => [
-        "import `", text(alias.as_str()), "` expects `# fair ", text(expected),
-        "`, but its project.fair declares ", text(found),
-    ],
-    SettingFault::ImportCycle { alias } => [
-        "import `", text(alias.as_str()), "` closes a cycle: its project imports the one that imports it",
-    ],
-    SettingFault::ImportClash { alias, path, held, held_path } => [
-        "import `", text(alias.as_str()), "` is `", text(path.display()), "`, and import `",
-        text(held.as_str()), "` is `", text(held_path.display()),
-        "`: a project has one name in every design that imports it here",
-    ],
     SettingFault::EmptyOrchestrator => ["`orchestrator` command starts with an empty program name"],
 });
 

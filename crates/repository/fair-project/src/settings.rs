@@ -9,23 +9,15 @@ use std::path::PathBuf;
 
 use fair_base::{BranchName, DesignFile, FileOf, ModelName, Name, RepoPath, Unparsed};
 use fair_form::{Fault, Format, Raw, Toml};
-use fair_lang::{Kinds, LanguageVersion};
+use fair_lang::{ImportFile, ImportsTable, Kinds};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use toml::Spanned;
 
-use crate::{Mode, ProjectError, ProjectFailed, ProjectImport, SettingFault, Settings};
+use crate::{Mode, ProjectError, ProjectFailed, SettingFault, Settings};
 
 /// The branch a host commits on when HEAD is on a default branch and the settings name none.
 const SCRATCH: &str = "fair/scratch";
-
-/// One `[imports.<name>]` entry as written in the design's `meta/settings.toml`.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ImportEntry {
-    path: Spanned<String>,
-    version: Spanned<String>,
-}
 
 /// The file as it is written.
 #[derive(Deserialize, Default)]
@@ -39,7 +31,7 @@ pub(crate) struct File {
     #[serde(default)]
     models: BTreeMap<Spanned<String>, Spanned<String>>,
     #[serde(default)]
-    imports: BTreeMap<Spanned<String>, ImportEntry>,
+    imports: ImportsTable,
 }
 
 /// The settings file, read through its TOML form: the one read of the design's `meta/settings.toml`.
@@ -180,36 +172,7 @@ impl Settings {
                 models.insert(known.clone(), named);
             }
         }
-        let mut imports = BTreeMap::new();
-        for (alias, entry) in file.imports {
-            let name = alias.get_ref().parse::<Name>().map_err(|_| {
-                let why = Unparsed::new("valid `.fair` import name", alias.get_ref());
-                refused(Some(alias.span()), SettingFault::NoImportName(why))
-            })?;
-            let raw_path = entry.path.get_ref().trim();
-            if raw_path.is_empty() {
-                return Err(refused(Some(entry.path.span()), SettingFault::NoImportPath));
-            }
-            let version = entry
-                .version
-                .get_ref()
-                .parse::<LanguageVersion>()
-                .map_err(|()| {
-                    let why =
-                        Unparsed::new("MAJOR.MINOR language version", entry.version.get_ref());
-                    refused(
-                        Some(entry.version.span()),
-                        SettingFault::NoImportVersion(why),
-                    )
-                })?;
-            imports.insert(
-                name,
-                ProjectImport {
-                    path: PathBuf::from(raw_path),
-                    version,
-                },
-            );
-        }
+        let imports = file.imports.read(&ImportFile::design(), &line_at)?;
         Ok(Settings {
             mode: file.mode.unwrap_or_default(),
             scratch_branch,

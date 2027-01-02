@@ -171,9 +171,6 @@ pub(crate) enum ProjectCode {
     /// A file of the project that a layer reads does not read, so the layer states nothing of its deliverable.
     #[codes(code = "unread", severity = Error)]
     Unread,
-    /// What the design rests on in a project it imports does not stand in that project's own check.
-    #[codes(code = "import", severity = Error)]
-    Import,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, fair_base::Is)]
@@ -183,6 +180,8 @@ pub(crate) enum ProjectFailed {
     Git(GitError),
     /// The language refuses a read of the design: a name that names no node, or a view or query it does not answer.
     Language(Box<fair_lang::Error>),
+    /// An `[imports]` entry or imported library failed to read, clashed on name or path, declared another language version than pinned, or closed a cycle.
+    Import(error::ImportFault),
     /// A file is there and does not read, a file whose text is not UTF-8 among them, whether a tree or a folder on disk holds it.
     #[is(built(from))]
     Unreadable(Unreadable),
@@ -302,42 +301,6 @@ pub(crate) enum SettingFault {
         key: &'static str,
         /// The size as written.
         gib: u64,
-    },
-    /// An import alias in `[imports.<name>]` is not a valid `.fair` identifier.
-    #[non_exhaustive]
-    NoImportName(fair_base::Unparsed),
-    /// An import path in `[imports.<name>]` is empty.
-    NoImportPath,
-    /// An import version pin in `[imports.<name>]` is not `MAJOR.MINOR`.
-    #[non_exhaustive]
-    NoImportVersion(fair_base::Unparsed),
-    /// The imported project's `project.fair` language version does not exact-match the pinned `version`.
-    #[non_exhaustive]
-    ImportVersionMismatch {
-        /// The import alias.
-        alias: fair_base::Name,
-        /// The pinned version in `settings.toml`.
-        expected: fair_lang::LanguageVersion,
-        /// What the imported `project.fair` declared (or `"missing"`).
-        found: String,
-    },
-    /// An imported project imports, through others or itself, the project that imports it.
-    #[non_exhaustive]
-    ImportCycle {
-        /// The import that closes the cycle.
-        alias: fair_base::Name,
-    },
-    /// Two imported projects share one name, or one project has two names.
-    #[non_exhaustive]
-    ImportClash {
-        /// The import alias.
-        alias: fair_base::Name,
-        /// The folder it names.
-        path: PathBuf,
-        /// The name an import read before it gives.
-        held: fair_base::Name,
-        /// The folder that import names.
-        held_path: PathBuf,
     },
     /// The `orchestrator` command begins with an empty program name.
     EmptyOrchestrator,
@@ -566,13 +529,7 @@ pub struct Laid {
 }
 
 /// An import of another project's design, declared under `[imports.<name>]` in the design's `meta/settings.toml`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ProjectImport {
-    /// Path to the imported project's design folder (relative to this design folder, or absolute).
-    pub path: PathBuf,
-    /// Exact language version the imported project's `project.fair` must declare.
-    pub version: fair_lang::LanguageVersion,
-}
+pub type ProjectImport = fair_lang::ImportSpec;
 
 /// The tool's own settings, read typed from the design's `meta/settings.toml`, which every clone shares and the design carries in both layouts: where the design lives, the scratch branch, whether a settled host works on the design, whether the project's checks read the design, each layer's model, the reader's model, and the projects it imports. The file's keys are `mode`, `scratch_branch`, `tend_design`, `checks_read_design`, `model_reader`, `models`, and `imports`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1029,8 +986,6 @@ pub struct Folder {
 /// A design with its settings, its deliverables whose places are code files or headings, its ties table and code, all of one revision: the join views, layers and the design check read. Only a [`Snapshot`] or a [`Folder`] makes one.
 pub struct ProjectAt<'a> {
     design: &'a fair_lang::Design,
-    /// The language the design is read over, with the projects it imports.
-    language: &'a read::Language,
     settings: &'a Settings,
     code: &'a [CodeDeliverable],
     /// The page of each deliverable whose places are headings.

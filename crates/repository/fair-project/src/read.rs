@@ -14,19 +14,18 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
 use fair_base::{
     BlobId, DesignFile, Fails as _, FileChanges, FileOf, FileWrites, Files, FilesAs as _,
-    FilesWrite, FolderPath, NodeKey, OwnWords as _, RepoDir, RepoPath, Sink, StatedFinding,
-    TextFile, TreeId, Unreadable, Unwritten,
+    FilesWrite, FolderPath, NodeKey, OwnWords as _, RepoDir, RepoPath, Sink, TextFile, TreeId,
+    Unreadable, Unwritten,
 };
 use fair_code::{Blobs, CodeFiles, ReadFiles};
 use fair_git::Git;
 use fair_lang::{
-    CodeFolder, Design, DesignFiles, DesignText, FindingCites, HeadedFile, HeadedPath,
-    HeadedTarget, PlainFolder, Std,
+    CodeFolder, Design, DesignFiles, DesignText, HeadedFile, HeadedPath, HeadedTarget, PlainFolder,
+    Std,
 };
 use fair_ties::{CodeDeliverable, TiesAt, TiesTable, Unresolved};
 
 use crate::edits::Stored;
-use crate::imports::Imports;
 use crate::settings::SettingsFile;
 use crate::{
     Diff, FileMode, GitCaller, GitError, ProjectAt, ProjectError, Settings, Snapshot, TreeFile,
@@ -38,8 +37,6 @@ use fair_form::Print;
 #[derive(Debug)]
 pub(crate) struct Language {
     std: Std,
-    /// The projects mounted in `std`.
-    imports: Arc<Imports>,
     read: AtomicU64,
 }
 
@@ -47,7 +44,6 @@ impl Language {
     pub(crate) fn new(std: Std) -> Language {
         Language {
             std,
-            imports: Arc::default(),
             read: AtomicU64::new(0),
         }
     }
@@ -58,10 +54,9 @@ impl Language {
         design_dir: &std::path::Path,
         settings: &Settings,
     ) -> Result<Language, ProjectError> {
-        let imports = Imports::read(design_dir, &settings.imports, std)?;
+        let libraries = fair_imports::follow(design_dir, &settings.imports)?;
         Ok(Language {
-            std: std.with_imports(imports.files())?,
-            imports: Arc::new(imports),
+            std: std.with_libraries(&libraries)?,
             read: AtomicU64::new(0),
         })
     }
@@ -70,17 +65,8 @@ impl Language {
     pub(crate) fn unread(&self) -> Language {
         Language {
             std: self.std.clone(),
-            imports: Arc::clone(&self.imports),
             read: AtomicU64::new(0),
         }
-    }
-
-    /// What `design`, read over this language, rests on in the projects it imports that does not stand there.
-    pub(crate) fn import_findings(
-        &self,
-        design: &Design,
-    ) -> Result<Vec<StatedFinding<FindingCites>>, ProjectError> {
-        self.imports.findings(design, &self.std)
     }
 
     /// The language's std.
@@ -612,11 +598,9 @@ impl<'r> Snapshot<'r> {
     /// The join of the design, its settings, its code deliverables, the ties table and the tree's one reading of its code.
     pub(crate) fn project_at(&self) -> Result<ProjectAt<'_>, ProjectError> {
         let design = self.design_read()?;
-        Ok(self.facts.at(
-            (&self.reader.language, design),
-            self.settings_read()?,
-            self.ties_read()?,
-        ))
+        Ok(self
+            .facts
+            .at(design, self.settings_read()?, self.ties_read()?))
     }
 }
 
@@ -772,16 +756,15 @@ impl Facts {
         read_shared(cell, fetch, |settings| settings)
     }
 
-    /// The join of `design`, read over `language`, `settings`, `ties` and the files' one reading of their code.
+    /// The join of `design`, `settings`, `ties` and the files' one reading of their code.
     pub(crate) fn at<'a>(
         &'a self,
-        (language, design): (&'a Language, &'a DesignRead),
+        design: &'a DesignRead,
         settings: &'a Settings,
         ties: &'a TiesTable,
     ) -> ProjectAt<'a> {
         ProjectAt {
             design: &design.design,
-            language,
             settings,
             code: &design.code,
             pages: &design.pages,

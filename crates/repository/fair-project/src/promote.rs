@@ -859,12 +859,12 @@ fn carried(
     let held = target.at()?;
     let read = DesignRead::of(&target.language, edit.files().clone());
     let facts = Facts::new(Arc::clone(&target.files) as Revision);
-    let after = facts.at((&target.language, &read), held.settings, held.ties());
+    let after = facts.at(&read, held.settings, held.ties());
     let brought = bring_ties(scratch, &after, moved, codebase)?;
     // A fresh reading: one keeps what it found of the ties it read.
     let facts = Facts::new(Arc::clone(&target.files) as Revision);
     let ties = brought.table.as_ref().unwrap_or(held.ties());
-    let after = facts.at((&target.language, &read), held.settings, ties);
+    let after = facts.at(&read, held.settings, ties);
     let reach = after.reach(held.design(), edit.after());
     let mut files = brought.files.clone();
     files.extend((reach.files.iter()).filter_map(|file| after.file_path(file)));
@@ -1090,7 +1090,7 @@ impl Opening {
 fn own_alias(imports: &BTreeMap<Name, ProjectImport>, root: &Path, codebase: &str) -> Name {
     let design = root.join(CODE).join(codebase).join("design");
     (imports.iter())
-        .find(|(_, import)| import.path == design)
+        .find(|(_, import)| import.path() == design)
         .map_or_else(|| alias_of(codebase), |(alias, _)| alias.clone())
 }
 

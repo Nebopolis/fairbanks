@@ -23,6 +23,8 @@ fair-checkout = { path = "../fair-checkout" }
 fair-os = { workspace = true }
 # Reads a revision's design and its std.project declarations.
 fair-lang = { workspace = true }
+# Reads `[imports.<name>]` of `meta/settings.toml` from disk, following transitive imports.
+fair-imports = { workspace = true }
 # Reads the ties table and the code it names, for the join and the design check.
 fair-ties = { path = "../../code/fair-ties" }
 # Each revision's one reading of its code, which the ties resolve against, and the folders a walk of the project's files skips.
