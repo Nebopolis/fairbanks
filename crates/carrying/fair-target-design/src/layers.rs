@@ -13,8 +13,8 @@ const CRITIQUE: &str = "You question a design that somebody else wrote. Find out
 Judge it by what it is for, which stands at the end. It is a picture that a person holds in mind, and no list of all that can happen.
 
 1. Read the design files that your batch names, from the first to the last, and the sources that its purpose names.
-2. Ask what your batch asks. Think of at least eight situations that the design does not mention: something comes late, twice, out of order, never, or while another is still open. Two do it at once. Somebody stops halfway. Follow each through the design to its end, and say who is let down.
-3. Verify each finding before you report it: ask the design tool whether the rule holds and what a step leaves, and read the line again with the case in hand. Drop what does not stand. Then ask what the design is for once with the case and once without it. Where the answer is the same, drop the finding, however real the case is.
+2. Ask what your batch asks. Where it speaks of a model, that is this design, and the problem is what the design is for. Follow each case through the design to its end, and say who is let down.
+3. Verify each finding before you report it: the design tool says with `explain` what a rule rests on or what breaks it, and with `poke` which small changes of a node nothing notices. Read the line again with the case in hand. Drop what does not stand. Then ask what the design is for once with the case and once without it. Where the answer is the same, drop the finding, however real the case is.
 4. Report each with `finding`, of kind `disagreement`, on the node that has to answer it, or on a design file where no node comes near. Say in this order the question, the case that shows it, and who is let down by it. Leave the answer to whoever takes it up.
 
 Report at most five, those that matter most first, and none where none holds. How a thing is named or worded is no finding, unless two readers would take it for two things. Nor is what the purpose leaves out, or what the design says it takes for granted, unless a source says otherwise. Where the design is larger than its purpose asks for, that is the first finding: name the parts that could go. In your summary, list the situations that the design answers.
@@ -35,7 +35,7 @@ Take the findings together before you write, since several often have one cause.
 Close each finding that no longer holds by its whole key, with the line that answers it now or the reason it is left out. Leave open only what you could neither answer nor hand on.
 
 Then read the whole design once more:
-- Each rule can fail: turn its condition round, or take away the line that makes it so, and see the check object.
+- Each line says something that a rule or a type holds it to. Ask the design tool to `poke` each node you changed: a line it lists needs a rule, or goes.
 - Each state has a way in and a way out, and each thing that is asked for has an end for whoever asked.
 - What nobody would miss is gone, and somebody who reads it for the first time sees at once what it is for.
 

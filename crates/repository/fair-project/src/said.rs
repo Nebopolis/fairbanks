@@ -61,6 +61,9 @@ pub(crate) enum ToolAnswer {
     /// The nodes a change reached, and which say what they said.
     #[is(built = "pub(crate)")]
     Same(SameSaid),
+    /// What the check says of the small changes of the design.
+    #[is(built = "pub(crate)")]
+    Poked(crate::poke::PokesSaid),
     /// What it says of the files that parse, with those that do not and that it leaves out.
     #[is(built = "pub(crate)")]
     Partial {
@@ -172,6 +175,12 @@ pub(crate) enum ToolRefusal {
     /// A reach of no edit names no design before it, and the checkout has no fork base design.
     #[is(built = "pub(crate)")]
     NoBase(NoBase),
+    /// No line of the part to try can say something else.
+    #[is(built = "pub(crate)")]
+    NothingToPoke,
+    /// The small changes of a part were asked for, and those of an edit too.
+    #[is(built = "pub(crate)")]
+    PokesOneOfTwo,
     /// The project refused or failed.
     #[is(built = "pub(crate)")]
     Project(ProjectError),
@@ -312,7 +321,8 @@ impl ToolSaid {
             | ToolAnswer::Costs(_)
             | ToolAnswer::Tied(_)
             | ToolAnswer::Confirmed(_)
-            | ToolAnswer::Stale(_) => true,
+            | ToolAnswer::Stale(_)
+            | ToolAnswer::Poked(_) => true,
             ToolAnswer::Same(same) => same.items.lost.is_empty(),
         }
     }
@@ -381,6 +391,7 @@ impl fmt::Display for AnswerSide<'_> {
             ToolAnswer::Confirmed(confirmed) => write!(f, "{confirmed}"),
             ToolAnswer::Stale(stale) => write!(f, "{stale}"),
             ToolAnswer::Same(same) => write!(f, "{same}"),
+            ToolAnswer::Poked(pokes) => write!(f, "{pokes}"),
             ToolAnswer::Partial { said, .. } => write!(f, "{}", AnswerSide(&said.0)),
         }
     }
@@ -426,7 +437,8 @@ impl fmt::Display for RefusalSide<'_> {
             | ToolAnswer::Tied(_)
             | ToolAnswer::Confirmed(_)
             | ToolAnswer::Stale(_)
-            | ToolAnswer::Same(_) => Ok(()),
+            | ToolAnswer::Same(_)
+            | ToolAnswer::Poked(_) => Ok(()),
         }
     }
 }
@@ -453,6 +465,10 @@ fair_base::error!(ToolRefused(ToolRefusal): fair_lang::FindingCites {
         "no design to reach from (",
         then(why),
         "): name its folder with --base",
+    ],
+    ToolRefusal::NothingToPoke => ["nothing there can say something else by a small change"],
+    ToolRefusal::PokesOneOfTwo => [
+        "name a scope or ask for what changed, not both"
     ],
     ToolRefusal::Project(why) => [source(why)],
     ToolRefusal::Language(why) => [source(why)],
