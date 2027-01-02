@@ -17,7 +17,7 @@
 //! binary runs through `fair-os`, to its caller's bound, only where git acts
 //! on a working tree: a land's two-way checkout, a worktree made, reset or
 //! removed, a switch, a check checkout written from a tree, and a checkout's
-//! files as they stand.
+//! files as they stand, and where it fills a folder its caller has just made.
 //!
 //! A failure is a [`GitError`], whose `Fails::failure` says whose
 //! failure it is. A ref that did not hold what its move expected fails the
@@ -41,13 +41,17 @@
 //! moves them into the store, once no call is in flight, and removes the
 //! directory. An opening removes each such directory a process that ended
 //! left. Every write of a ref, a checkout's file, the local exclude file or
-//! a worktree is a [`GitWriter`]'s, which only [`Git::writer`] makes.
+//! a worktree of a repository somebody works in is a [`GitWriter`]'s, which
+//! only [`Git::writer`] makes. [`start_repository`], [`add_submodule`] and
+//! [`commit_everything`] take no claim: they fill a folder their caller has
+//! just made, which nobody else holds yet, with the git binary.
 //!
 //! The methods of [`Git`] and [`GitWriter`] sit in the module of what they touch: `open` for
 //! a repository, its git directories and its checkouts, `objects` for
 //! objects and refs, `trees` for trees, commits and merges, `history` for a
 //! line's commits, `checkout` for a checkout's files, `land` for a branch
 //! moved onto a commit, and `worktrees` for worktrees and check checkouts.
+//! `submodules` what a repository that holds others is made of,
 //! `patch` writes and applies patches, `walk` lists a checkout's files under
 //! the rules each read names, and `store` turns this crate's values into
 //! gix's and holds the objects an opening's reads make.
@@ -94,6 +98,8 @@ mod patch;
 mod run;
 /// The repository as gix holds it: this crate's ids, paths, kinds and modes as gix's, a gix failure as a [`GitError`], the one read of a commit's facts, the object directory an opening's reads write to and its move into the store.
 mod store;
+/// A repository that holds others as submodules, made on disk.
+mod submodules;
 /// Trees and commits built, compared and merged.
 mod trees;
 /// A checkout's files walked as gix's directory walk lists them, for one of the reads this crate makes.
@@ -102,6 +108,7 @@ mod walk;
 mod worktrees;
 
 pub use driver::MergeDriver;
+pub use submodules::{Landed, Module, add_submodule, commit_everything, modules, start_repository};
 
 /// The environment variable name a caller stamps on every git run: non-empty ASCII, holding no `=`, NUL, or whitespace.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

@@ -109,7 +109,7 @@ impl Format for KeysNamed {
     }
 }
 
-/// What a write of a design folder writes: the language's change of the design, and beside it the ties table's new text where a lift or [`Folder::normalized`] writes it. The language alone makes a `DesignChange`, so a design file's text changes on disk only through its edits, fmt and lift.
+/// What a write of a design folder writes: the language's change of the design, and beside it the ties table's new text where a lift or [`Folder::normalized`] writes it. The language alone makes a `DesignChange`, so a design file's text changes on disk only through its edits, fmt and lift, a new scratch space's first files aside.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DesignWrites {
     design: DesignChange,
@@ -118,6 +118,19 @@ pub struct DesignWrites {
 }
 
 impl DesignWrites {
+    /// A design's change and the tables that go with it, written as one.
+    pub(crate) fn of(
+        design: DesignChange,
+        ties: Option<TiesTable>,
+        confirmed: Option<ConfirmedTable>,
+    ) -> DesignWrites {
+        DesignWrites {
+            design,
+            ties,
+            confirmed,
+        }
+    }
+
     /// The ties table's and the confirmations' new text, each where it changed.
     pub(crate) fn of_tables(
         ties: Option<TiesTable>,
