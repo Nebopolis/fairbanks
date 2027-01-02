@@ -7,12 +7,14 @@ use hosting.layers.propagate { Row, RowsPage }
 use hosting.project.checks { CheckResult, CheckStatus }
 use repository.git { Rev }
 use repository.project { OnLine }
+use hosting.layers { Active }
 use workers.agent { Access, SessionId }
 
 section what_a_host_shows
 
 pub record HostStatus {
   mode: HostMode = HostMode.background,
+  deliverables: Active?,
   asked: EventId?,
   reading: SessionId?,
   crew: list[CrewMember],
@@ -165,7 +167,7 @@ rule r_a_listing_says_what_a_call_would_find must then (
 
 pub interface Served
   op jobs() → Result[list[ListedJob], Error]
-  op start(mode: HostMode?) → Error?
+  op start(ask: StartAsk) → Error?
 
 section what_an_orchestrator_polls
 

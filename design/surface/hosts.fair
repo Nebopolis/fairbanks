@@ -1,5 +1,7 @@
 # fair
 use std.sets
+use std.strings
+use hosting.layers { Active }
 use language.base { Resolved }
 use service {
   Call,
@@ -17,7 +19,7 @@ use workers.agent { SessionId }
 
 section hosts_a_session_holds
 
-enum Hosting = serving { paused: bool, mode: HostMode } | joined
+enum Hosting = serving { paused: bool, mode: HostMode, deliverables: Active? } | joined
 record Hold { how: Hosting, after: EventId? }
 type Held = map[Resolved, Hold]
 
@@ -130,6 +132,25 @@ fn served_in(ran: HostMode?, wanted: HostMode?) → Claimed = (
 fn warns_of_mode(asked: HostMode?, runs: HostMode) → bool = (
   match asked | none → false | @m → m ≠ runs ∨ m ∈ { HostMode.in_session, HostMode.external }
 )
+
+fn warns_of_deliverables(asked: Active?, runs: Active?) → bool = asked ≠ none ∧ asked ≠ runs
+  rule a_start_that_names_none_is_not_warned_of_deliverables must then asked = none ⇒ ¬ result
+  rule the_deliverables_a_host_has_are_not_warned_of must when asked = runs then ¬ result
+  rule another_set_than_a_host_has_is_warned_of must when asked ≠ none ∧ asked ≠ runs then result
+
+fn refused_below_the_top(at_the_top: bool, own_design: bool) → bool = ¬ at_the_top ∧ own_design
+  rule a_folder_with_no_design_of_its_own_means_its_checkout must then ¬ own_design ⇒ ¬ result
+  rule the_top_of_a_checkout_is_never_refused must when at_the_top then ¬ result
+  rule a_design_below_the_top_is_refused must when ¬ at_the_top ∧ own_design then result
+
+fn launched_with(command: list[text], asked: Active?) → list[text] = (
+  match asked
+  | none → command
+  | @a → command ++ ["--deliverables", strings.join(sets.listed(a.words), ",")]
+)
+  rule a_start_that_names_none_launches_the_command_as_it_is must when asked = none then (
+    result = command
+  )
 
 section finishing_a_job
 

@@ -32,6 +32,8 @@
 #![forbid(clippy::disallowed_methods, clippy::disallowed_types)]
 #![deny(dead_code, unreachable_pub, unnameable_types)]
 
+/// The deliverables a host works on, where whoever started it named some.
+mod active;
 /// A brief in two parts, its rendered form, and an appendix's name.
 mod brief;
 /// What a change's edit is: its id, what stands, a hand edit.
@@ -76,6 +78,7 @@ mod words;
 /// What a position writes, by the moment it runs at.
 mod writing;
 
+pub use active::{Active, NoneNamed, Unnamed};
 pub use brief::{Appendix, BriefText};
 pub use change::{ChangeId, HandEdit, Stands, code_of};
 pub use doc_lints::{

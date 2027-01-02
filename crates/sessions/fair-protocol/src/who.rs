@@ -29,7 +29,7 @@ use fair_os::{Disk, Env, HeldPath, Places, WholeFile as _};
 use serde::{Deserialize, Serialize};
 
 use crate::calls::{self, EachCall};
-use crate::{CallRefused, Error, HostClient, HostLock, HostMode, Hosts, StartedHost};
+use crate::{CallRefused, Error, HostClient, HostLock, Hosts, StartAsk, StartedHost};
 
 /// How a worker hands its task back, sent as the end of a turn crosses a process.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -855,6 +855,24 @@ impl OnDisk {
             .collect())
     }
 
+    /// Refuses `dir` where it holds a design of its own below the top of a checkout, whose host reads the top's design alone.
+    ///
+    /// # Errors
+    /// When `dir` is such a folder.
+    pub fn no_project_below(&self, dir: &Path) -> Result<(), Error> {
+        let below = Checkout::holding(dir).is_ok_and(|checkout| **checkout.root() != *dir);
+        // A folder that does not list holds no design a host could start on.
+        if below
+            && fair_project::Folder::design_of(dir)
+                .ok()
+                .flatten()
+                .is_some()
+        {
+            return Err(CallRefused::NotCheckoutRoot(dir.to_path_buf()).into());
+        }
+        Ok(())
+    }
+
     /// Takes the claim on the job checkout `root` for this process, once it is the root of a git checkout, or none while another process holds the claim. A folder that is no checkout's root is refused before anything is written in it.
     ///
     /// # Errors
@@ -874,13 +892,13 @@ impl OnDisk {
         &self,
         root: &Resolved,
         hosts: &dyn Hosts,
-        mode: Option<HostMode>,
+        ask: StartAsk,
         paused: bool,
     ) -> Result<Option<StartedHost>, Error> {
-        self.serve_at(root, None, hosts, mode, paused)
+        self.serve_at(root, None, hosts, ask, paused)
     }
 
-    /// Takes the claim on the job checkout `root`, binds at `socket` (or the checkout's default socket when `None`), and starts its host in `mode`.
+    /// Takes the claim on the job checkout `root`, binds at `socket` (or the checkout's default socket when `None`), and starts its host as `ask` says.
     ///
     /// # Errors
     /// When `root` is no checkout's root, the claim's file or the socket cannot be made, or the host does not start.
@@ -889,7 +907,7 @@ impl OnDisk {
         root: &Resolved,
         socket: Option<&Path>,
         hosts: &dyn Hosts,
-        mode: Option<HostMode>,
+        ask: StartAsk,
         paused: bool,
     ) -> Result<Option<StartedHost>, Error> {
         let Some(claim) = self.claim_checkout(root)? else {
@@ -902,7 +920,7 @@ impl OnDisk {
         }) else {
             return Ok(None);
         };
-        Ok(Some(hosts.start(lock, mode, paused)?))
+        Ok(Some(hosts.start(lock, ask, paused)?))
     }
 
     /// The sessions the record of the job at `root` lists; none when it has no record that reads.

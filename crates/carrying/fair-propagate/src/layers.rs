@@ -51,6 +51,14 @@ impl Layers {
         }
     }
 
+    /// The same kinds for a host that works on the deliverables `active` names, all where none.
+    #[must_use]
+    pub fn with_active(&self, active: Option<&fair_layer::Active>) -> Layers {
+        Layers {
+            in_use: Arc::new(self.in_use.with_active(active)),
+        }
+    }
+
     /// The kinds in use as the contract's edge read them: the one way to a layer, and to a revision's stages. A job's checks hold them too, for the design check.
     #[must_use]
     pub fn in_use(&self) -> &Arc<InUse> {

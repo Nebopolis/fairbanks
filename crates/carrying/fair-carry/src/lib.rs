@@ -163,8 +163,8 @@ pub use waiting::RowNote;
 pub(crate) use fair_layer::engine::Stage;
 pub use fair_layer::engine::StageKey;
 pub use fair_layer::{
-    AnyDerives, AnyKind, BriefText, ChangeId, Departing, Direction, LayerWords, RowAt, Target,
-    TaskWhy, Teller,
+    Active, AnyDerives, AnyKind, BriefText, ChangeId, Departing, Direction, LayerWords, NoneNamed,
+    RowAt, Target, TaskWhy, Teller, Unnamed,
 };
 pub(crate) use fair_layer::{Stands, StepName};
 

@@ -34,7 +34,9 @@ use fair_protocol::views::{
     Brief, CheckReply, CrewMember, Details, DryRun, EventWaits, Finished, Ran, ReviewReply,
     StepReply,
 };
-use fair_protocol::{Caller, Error, EventId, HostLock, HostMode, HostSocket, Service, ShowOf};
+use fair_protocol::{
+    Active, Caller, Error, EventId, HostLock, HostMode, HostSocket, Service, ShowOf, StartAsk,
+};
 
 use cargo::CannedCargo;
 
@@ -903,7 +905,27 @@ pub(crate) fn background_as(
     backend: &FakeBackend,
     options: Options,
 ) -> Result<Arc<Host>, fair_host::Error> {
-    Host::start(claim(root)?, &jobs(backend), HostMode::Background, options)
+    Host::start(
+        claim(root)?,
+        &jobs(backend),
+        asking(HostMode::Background),
+        options,
+    )
+}
+
+/// [`background`] on a host that works on the deliverables `words` name.
+pub(crate) fn background_on(
+    root: &Path,
+    backend: &FakeBackend,
+    options: Options,
+    words: &[&str],
+) -> Result<Arc<Host>, fair_host::Error> {
+    let words: Vec<String> = words.iter().map(|word| (*word).to_owned()).collect();
+    let ask = StartAsk {
+        deliverables: Some(Active::try_from(words).unwrap()),
+        ..asking(HostMode::Background)
+    };
+    Host::start(claim(root)?, &jobs(backend), ask, options)
 }
 
 /// A host whose tasks run on `backend`'s sessions, carried with the layers of `targets`.
@@ -914,7 +936,7 @@ pub(crate) fn background_with(
     targets: &[Box<dyn Target>],
 ) -> Result<Arc<Host>, fair_host::Error> {
     let jobs = jobs_of(backend, targets);
-    Host::start(claim(root)?, &jobs, HostMode::Background, options)
+    Host::start(claim(root)?, &jobs, asking(HostMode::Background), options)
 }
 
 /// The main checkout of the repository that holds the checkout `root`, where the runtime keeps its sessions' worktrees.
@@ -934,9 +956,41 @@ pub(crate) fn served(
     options: Options,
 ) -> (Arc<Host>, HostSocket) {
     let lock = HostLock::bind(claim(root).unwrap()).unwrap().unwrap();
-    let host = Host::start(lock.claim(), &jobs(backend), HostMode::Background, options).unwrap();
+    let host = Host::start(
+        lock.claim(),
+        &jobs(backend),
+        asking(HostMode::Background),
+        options,
+    )
+    .unwrap();
     let socket = lock.serve(Arc::clone(&host) as Arc<dyn Service>);
     (host, socket)
+}
+
+/// A start that asks `mode` and no deliverables.
+pub(crate) fn asking(mode: HostMode) -> StartAsk {
+    StartAsk {
+        mode: Some(mode),
+        deliverables: None,
+    }
+}
+
+/// [`in_session`] on a host that works on the deliverables `words` name.
+pub(crate) fn in_session_on(
+    root: &Path,
+    index: IndexSource,
+    words: &[&str],
+) -> Result<Arc<Host>, fair_host::Error> {
+    let words: Vec<String> = words.iter().map(|word| (*word).to_owned()).collect();
+    Host::start(
+        claim(root)?,
+        &jobs(&FakeBackend::new()),
+        StartAsk {
+            deliverables: Some(Active::try_from(words).unwrap()),
+            ..asking(HostMode::InSession)
+        },
+        options(index, false),
+    )
 }
 
 /// A host whose session does every task itself, in its job's own worktree.
@@ -944,7 +998,7 @@ pub(crate) fn in_session(root: &Path, index: IndexSource) -> Result<Arc<Host>, f
     Host::start(
         claim(root)?,
         &jobs(&FakeBackend::new()),
-        HostMode::InSession,
+        asking(HostMode::InSession),
         options(index, false),
     )
 }
@@ -954,7 +1008,7 @@ pub(crate) fn external(root: &Path, options: Options) -> Result<Arc<Host>, fair_
     Host::start(
         claim(root)?,
         &jobs(&FakeBackend::new()),
-        HostMode::External,
+        asking(HostMode::External),
         options,
     )
 }

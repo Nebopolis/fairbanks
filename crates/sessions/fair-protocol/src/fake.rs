@@ -69,6 +69,7 @@ pub struct FakeService {
     slow_review: Mutex<Option<Receiver<()>>>,
     supervisor_open: Mutex<Vec<EventId>>,
     mode: Mutex<HostMode>,
+    deliverables: Mutex<Option<crate::Active>>,
     open_slots: Mutex<Vec<OpenSlot>>,
     active_slots: Mutex<Vec<ActiveSlot>>,
     next_worker: Mutex<u64>,
@@ -153,6 +154,11 @@ impl FakeService {
     /// Sets the mode reported by `status` and enforced by `poll`, `bind`, and `unbind`.
     pub fn set_mode(&self, mode: HostMode) {
         *lock(&self.mode) = mode;
+    }
+
+    /// Sets the deliverables reported by `status`.
+    pub fn set_deliverables(&self, deliverables: Option<crate::Active>) {
+        *lock(&self.deliverables) = deliverables;
     }
 
     /// Sets the open slots returned by `poll`.
@@ -281,6 +287,7 @@ impl Service for FakeService {
             });
         HostStatus {
             mode,
+            deliverables: lock(&self.deliverables).clone(),
             slot: SlotStatus {
                 paused,
                 stands: if paused {

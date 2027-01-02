@@ -59,7 +59,7 @@ An argument with no default is required. "Nothing" as an answer means `{"ok":nul
 
 | Call | What it does | Arguments | Answer |
 |---|---|---|---|
-| `status` | Shows the state of the host and its job. | None | `mode`, `slot` (where the job stands, its change and open decisions), `crew` (workers), `checks`, `open` (ids of questions and stalls that wait), `asked` (the question somebody chose to wait on, or `null`), `reading` and `reviewer` (who reads or reviews now), `layers`, `unread` (commits not read yet) and `findings` (counts, and the keys of the `major` ones) |
+| `status` | Shows the state of the host and its job. | None | `mode`, `deliverables` (the words the host was started with, absent when it works on all), `slot` (where the job stands, its change and open decisions), `crew` (workers), `checks`, `open` (ids of questions and stalls that wait), `asked` (the question somebody chose to wait on, or `null`), `reading` and `reviewer` (who reads or reviews now), `layers`, `unread` (commits not read yet) and `findings` (counts, and the keys of the `major` ones) |
 | `events` | Lists events, oldest first. | `since`: an event id, default every event | A list of events |
 | `show` | Shows one thing in detail. | `id`: `e4`, `c1`, `worker:ext-1` or `rows`. `from`: the first row for `rows`, default 0 | The event, change, worker or page of findings |
 | `answer` | Answers a question. | `id`, `text`. `reverses`: an earlier ruling's event, default none | Nothing |
@@ -91,7 +91,7 @@ An argument with no default is required. "Nothing" as an answer means `{"ok":nul
 | `tools` | Gives the roles of a worker the host holds. | None | A list of [roles](#mcp-tools-and-roles) |
 | `turn_ends` | Reports that the caller's turn ended. | None | `null`, or what the caller must still hand back, such as `{"unreturned":"result"}` |
 | `jobs` | Lists the jobs in reach of the session. | None | Each job's hash, checkout and host state |
-| `start` | Starts a host or joins a running one. | `mode`: see [below](#mcp-tools-and-roles) | What it did |
+| `start` | Starts a host or joins a running one. | `mode` and `deliverables`: see [below](#mcp-tools-and-roles) | What it did |
 
 - In `review`, `rev` tries the commits up to a git revision, and `diff` tries a patch as `git diff` prints it, with its `diff --git` lines, on the job branch's tip. A `reviewer` range is `"next"`, for the work since the last finished review, or `{"between":{"from":REV,"to":REV}}`. `from` defaults to the job's fork, and `to` defaults to the job's work now. A reviewer needs a default branch that the job forked from, else the call is refused as `unforked`.
 - In `ties`, `pending` set to `true` lists the nodes to link. `put` takes a list of links. For a page a link is `{"role":"page","node":NAME,"heading":TEXT}`, and for code it is `{"role":"carries","node":NAME,"file":PATH,"item":NAME}`. `remove` names a link by `node`, `place`, `item` and `role`, where `place` is the file or the heading. `preflight` set to `true` tries the draft before you `submit`.
@@ -228,6 +228,7 @@ The tools take a few arguments more than the socket:
 - Every tool but `jobs` takes `job`, a checkout's path or a job's hash, except when a worker uses it. Leave it out while the session holds one job.
 - With `orchestrates`, each tool that a worker can use also takes `worker`, the id from `bind`. Leave it out while one worker is active. `check` is the exception: without `worker` it runs on the job's checkout, so name the worker to check its worktree.
 - `start` with no `mode` joins a running host, else runs the [configured orchestrator](usage.md), else serves a host in mode `background`.
+- `start` takes `deliverables`, a list of words that name what the host [works on](usage.md#choose-what-a-host-works-on), such as `["design","page"]`. Leave it out to work on all, or on what the job already has. An empty list is refused. Joining a host that works on another set warns you.
 
 A tool answers with text. A refusal has `isError` set.
 

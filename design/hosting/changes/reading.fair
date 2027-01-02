@@ -195,6 +195,9 @@ record SpanSeen {
   start_is_gone: bool,
   commits: set[OnLine],
   only_design_text: bool,
+  limited: bool,
+  touches_design_text: bool,
+  a_unit_reaches_it: bool,
   both_ends_read: bool,
   only_deliverables_change: bool,
   says_what_it_said: bool
@@ -203,10 +206,31 @@ record SpanSeen {
 fn needs_no_reader(span: SpanSeen) = (
   ¬ span.start_is_gone
   ∧ span.commits ≠ {}
-  ∧ span.only_design_text
+  ∧ (span.only_design_text ∨ (span.limited ∧ ¬ span.a_unit_reaches_it))
   ∧ span.both_ends_read
-  ∧ (span.only_deliverables_change ∨ span.says_what_it_said)
+  ∧ (¬ span.touches_design_text ∨ span.only_deliverables_change ∨ span.says_what_it_said)
 )
+  rule a_full_host_reads_a_span_of_design_text_alone must then (
+    result ∧ ¬ span.limited ⇒ span.only_design_text
+  )
+  rule what_no_unit_of_a_limited_host_reaches_needs_no_reader must when (
+    span.limited
+    ∧ ¬ span.a_unit_reaches_it
+    ∧ ¬ span.touches_design_text
+    ∧ ¬ span.start_is_gone
+    ∧ span.commits ≠ {}
+    ∧ span.both_ends_read
+  ) then result
+  rule a_design_that_says_something_new_is_read must when (
+    span.touches_design_text ∧ ¬ span.only_deliverables_change ∧ ¬ span.says_what_it_said
+  ) then ¬ result
+  rule a_design_that_says_what_it_said_needs_no_reader must when (
+    span.only_design_text
+    ∧ (span.only_deliverables_change ∨ span.says_what_it_said)
+    ∧ ¬ span.start_is_gone
+    ∧ span.commits ≠ {}
+    ∧ span.both_ends_read
+  ) then result
 
 section what_a_follow_does_with_a_hand_edit
 
@@ -219,6 +243,14 @@ record HandEditSeen {
   a_layer_carries_it_back: bool,
   asks_nothing: bool
 }
+
+fn owes_a_left_out_edit(edit: HandEditSeen, left_out: bool) → bool = (
+  ¬ edit.has_a_writer ∧ edit.was_carried ∧ left_out
+)
+  rule an_edit_of_what_was_carried_and_is_left_out_is_recorded must when (
+    ¬ edit.has_a_writer ∧ edit.was_carried ∧ left_out
+  ) then result
+  rule an_edit_of_what_the_host_works_on_opens_no_left_out_row must when edit.has_a_writer then ¬ result
 
 enum HandEditFate = nothing | written_again | kept { opens_row: bool } | carried_back
 
