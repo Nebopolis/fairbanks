@@ -1,5 +1,5 @@
 # fair
-use std.git { git, merge_base }
+use std.git { git, kept, merge_base }
 use std.observed { observed }
 use std.process
 use std.sets
@@ -290,10 +290,10 @@ enum FinishEvent =
 record Finishing {
   state: FinishState,
   finish: Finish,
-  in_main: bool,
-  followed: bool,
-  design_ref: bool,
-  job_refs: bool,
+  in_main: bool via kept,
+  followed: bool via kept,
+  design_ref: bool via kept,
+  job_refs: bool via kept,
   copies: bool
 } where finish is merge ∨ ¬ in_main
 
@@ -310,6 +310,9 @@ machine finishing_a_job over Finishing.state on FinishEvent initial decided term
         design_was_read = design_stands(decided.finish)
       }
     )
+  )
+  rule r_a_restart_resumes_the_decided_finish must when process.process_event.restarted then (
+    finish' := finish
   )
   rule r_a_merged_design_leaves_its_branch_only_once_the_main_holds_it must when process.process_event.crashed then design_ref ∧ ¬ design_ref' ∧ finish is merge ⇒ in_main'
   rule r_a_finish_cut_short_finds_what_it_needs_again must when process.process_event.crashed then (

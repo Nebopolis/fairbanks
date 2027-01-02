@@ -65,12 +65,13 @@ enum ClaimEvent =
 record ClaimFile {
   root: Resolved via unique,
   phase: ClaimPhase via store.kept { in = claim_file },
-  file_lock: lock.lock,
-  holder: Pid,
+  file_lock: lock.lock via store.kept { in = claim_file },
+  holder: Pid via store.kept { in = claim_file },
   stored: Claimed? via store.kept { in = claim_file },
   ignore: text? via store.kept { in = ignore_file }
 }
 var claims: list[ClaimFile]
+  via store.kept { in = runtime_dir }
 
 machine claim_lifecycle over ClaimFile.phase on ClaimEvent initial unclaimed for c ∈ claims
   open on take { @taker, @written, @cleared }

@@ -2,8 +2,11 @@
 use std.lock
 use std.observed { observed }
 use std.process
+use std.store
 
 section where_a_run_builds
+
+store.dir slot_dir { path = "fair-accept" }
 
 const slots_of_one_crate_set: int ∈ int where self ≥ 1
 const build_bound: duration ∈ duration where self > test_bound
@@ -24,8 +27,8 @@ enum TurnEvent =
 record Slot {
   place: (int where 0 ≤ self ∧ self < slots_of_one_crate_set),
   held: lock.lock,
-  source: text?,
-  built_from: text?
+  source: text? via store.kept { in = slot_dir },
+  built_from: text? via store.kept { in = slot_dir }
 }
 record Turn { state: TurnState, top: text }
 

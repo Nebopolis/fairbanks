@@ -1,6 +1,6 @@
 # fair
 use std.wire { wire_name }
-use std.git { git }
+use std.git { git, kept }
 use std.observed { fact, observed }
 use std.process
 use std.sets
@@ -85,10 +85,10 @@ enum JournalEvent =
 record Entry {
   state: EntryState,
   own: bool,
-  at_commit: ReadCommit?,
-  at_onto: ViewCommit?,
-  at_landed: ViewCommit?,
-  branch: ViewCommit
+  at_commit: ReadCommit? via kept,
+  at_onto: ViewCommit? via kept,
+  at_landed: ViewCommit? via kept,
+  branch: ViewCommit via kept
 }
 
 machine land_journal over Entry.state on JournalEvent initial clear
