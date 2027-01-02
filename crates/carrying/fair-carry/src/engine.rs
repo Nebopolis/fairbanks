@@ -1,7 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-use fair_base::{BlobId, NamedPath, ObjectId, Outlined, PartKey, RepoEntry, RepoPath, TreeId};
+use fair_base::{
+    BlobId, NamedPath, NodeKey, ObjectId, Outlined, PartKey, RepoEntry, RepoPath, TreeId,
+};
 use fair_lang::{Design, FindingWords, KindName, Kinds, LayerName};
 use fair_layer::engine::{LayerInUse, Revision};
 use fair_layer::{DesignWork, Found, Index, Runs, Written};
@@ -161,8 +163,12 @@ impl fair_base::Parts<ObjectId> for IndexMade {
 pub struct Engine {
     layers: Layers,
     index: IndexSource,
+    /// On a limited host, the last design check it ran over every deliverable, by its tree.
+    whole_check: Arc<Mutex<Option<(TreeId, DesignRun)>>>,
     #[cfg(test)]
     works_before_reads: Arc<std::sync::atomic::AtomicUsize>,
+    #[cfg(test)]
+    whole_checks: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 /// What a design check left for the pages that show findings: the findings, and the layers that show them.
@@ -188,8 +194,11 @@ impl Engine {
         Ok(Engine {
             layers: Layers::new(targets, &[])?,
             index: IndexSource::default(),
+            whole_check: Arc::default(),
             #[cfg(test)]
             works_before_reads: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            #[cfg(test)]
+            whole_checks: Arc::default(),
         })
     }
 
@@ -198,6 +207,12 @@ impl Engine {
     pub(crate) fn works_before_reads(&self) -> usize {
         self.works_before_reads
             .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// How many design checks over every deliverable a limited host ran since this engine was created.
+    #[cfg(test)]
+    pub(crate) fn whole_checks(&self) -> usize {
+        self.whole_checks.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// The engine with the tip's code index made as `source` says, in place of each target's indexer.
@@ -248,6 +263,30 @@ impl Engine {
         self.clone().with_active(None)
     }
 
+    /// Whether it works on the deliverable `key` of `design`.
+    pub(crate) fn works_on(&self, design: &Design, key: NodeKey) -> bool {
+        self.layers.in_use().works_on(design, key)
+    }
+
+    /// The design check of `tree` over every deliverable, which a limited host runs once for a tree.
+    ///
+    /// # Errors
+    /// The check gave no verdict.
+    fn whole_check(&self, tree: &Snapshot<'_>) -> Result<DesignRun, CarryError> {
+        let mut last = (self.whole_check.lock()).unwrap_or_else(PoisonError::into_inner);
+        if let Some((of, run)) = last.as_ref()
+            && of == tree.tree()
+        {
+            return Ok(run.clone());
+        }
+        #[cfg(test)]
+        self.whole_checks
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let run = self.whole().design_check().check(tree.at()?)?;
+        *last = Some((tree.tree().clone(), run.clone()));
+        Ok(run)
+    }
+
     /// The works of the whole engine over `tree`, on a limited host; none on a full one, whose own works are whole.
     ///
     /// # Errors
@@ -286,11 +325,11 @@ impl Engine {
         self.layers.in_use().read_found(at, found)
     }
 
-    /// The findings that the deliverables of `design` show, of the design check `run` makes, or on a limited host of a whole one over `at`, with the layers that show them: none at all, without calling either, where no deliverable holds a check code; `None` where the check gave no verdict, which leaves a snapshot as it was.
-    pub(crate) fn found_of<'p>(
+    /// The findings that the deliverables of `design` show, of the design check `run` makes, or on a limited host of a whole one over `tree`, with the layers that show them: none at all, without calling either, where no deliverable holds a check code; `None` where the check gave no verdict, which leaves a snapshot as it was.
+    pub(crate) fn found_of(
         &self,
         design: &Design,
-        at: impl FnOnce() -> Option<ProjectAt<'p>>,
+        tree: &Snapshot<'_>,
         run: impl FnOnce() -> Option<DesignRun>,
     ) -> Option<Seen> {
         let layers = self.layers.in_use().layers_showing(design);
@@ -303,7 +342,7 @@ impl Engine {
         // A page shows what the whole design's check finds, which `run` of a limited host is not.
         let run = match self.active() {
             None => run()?,
-            Some(_) => self.whole().design_check().check(at()?).ok()?,
+            Some(_) => self.whole_check(tree).ok()?,
         };
         let found = Found::of(design, run.findings().ok()?);
         Some(Seen { found, layers })
@@ -478,20 +517,50 @@ impl Engine {
         Ok(Model::of(named, Some(crate::reading::Reader::TIER)))
     }
 
-    /// The rows of the kinds that recheck and that `open` holds, as they hold of `commit`, whose own tree `design` checked: the design check's findings there, those each layer notes, and a dropped cascade's while an output stays stale; a write of the rows closes the open ones these lack. Where the commit's design did not read, which states nothing of it, the open rows stand as they are.
+    /// The rows of the kinds that recheck and that `open` holds, as they hold of `commit`, whose own tree `design` checked, with `record` what is carried there: the design check's findings there, those each layer notes, a dropped cascade's while an output stays stale, and those of a left-out edit that still waits; a write of the rows closes the open ones these lack. Where the commit's design did not read, which states nothing of it, the open rows stand as they are.
     pub(crate) fn recheck(
         &self,
         repository: &Repository,
         (commit, design): (&ViewCommit, &DesignRun),
+        record: &CarryRecord,
         open: &Rows,
         found: &Found,
     ) -> Result<Rows, CarryError> {
-        // What a limited host leaves out keeps its rows, so its recheck closes only what a full host would.
-        if self.active().is_some() {
-            let whole = self.whole();
-            let design = whole.design_check().check(repository.at(commit)?.at()?)?;
-            return whole.recheck(repository, (commit, &design), open, found);
+        let own = self.rechecked(repository, (commit, design), record, open, found)?;
+        let kinds = self.row_kinds();
+        let unfound: Vec<Row> = (open.iter())
+            .filter(|row| kinds.kind_of(row).is_some_and(|kind| kind.rechecked))
+            .filter(|row| own.get(&row.id()).is_none())
+            .cloned()
+            .collect();
+        if self.active().is_none() || unfound.is_empty() {
+            return Ok(own);
         }
+        // What a limited host leaves out keeps its rows, so its recheck closes only what a full host would.
+        let whole = self.whole();
+        let all = (self.whole_check(&repository.at(commit)?))
+            .and_then(|design| whole.rechecked(repository, (commit, &design), record, open, found));
+        // A layer it leaves out that fails says nothing of the rows, which then stand.
+        let stand: Vec<Row> = match all {
+            Ok(all) => (unfound.iter())
+                .filter_map(|row| all.get(&row.id()).cloned())
+                .collect(),
+            Err(_) => unfound,
+        };
+        Ok(Rows::from(
+            own.iter().cloned().chain(stand).collect::<Vec<_>>(),
+        ))
+    }
+
+    /// The rows that [`Engine::recheck`] finds of the deliverables it works on.
+    fn rechecked(
+        &self,
+        repository: &Repository,
+        (commit, design): (&ViewCommit, &DesignRun),
+        record: &CarryRecord,
+        open: &Rows,
+        found: &Found,
+    ) -> Result<Rows, CarryError> {
         let Ok(findings) = design.findings() else {
             return Ok(open.clone());
         };
@@ -508,20 +577,15 @@ impl Engine {
                     .map(fair_propagate::row_of_noted),
             );
         }
-        let record = CarryRecord::at(&snapshot, &self.layers)?;
         let works = Self::works(&revision)?;
         let waits = record.unchanged(open, &revision)?;
-        let owed = works.owed(&record, &works.unrealized(&revision, &waits)?);
+        let owed = works.owed(record, &works.unrealized(&revision, &waits)?);
         let stale: BTreeSet<RepoPath> = (works.outputs_of(&owed).into_iter())
             .filter_map(|output| output.as_file().cloned())
             .collect();
         let kinds = self.row_kinds();
         for row in open.iter() {
-            if kinds.kind_of(row) == Some(&fair_propagate::kinds::LEFT_OUT_EDIT)
-                && let Some(path) = row.at().path()
-                && let Some(carried) = record.outputs().get(path)
-                && snapshot.blob(path)?.as_ref() != Some(carried.blob())
-            {
+            if crate::left_out::waits(row, &snapshot, record, &works)? {
                 rows.push(row.clone());
             }
             let dropped = kinds.kind_of(row) == Some(&fair_propagate::kinds::CASCADE_DROPPED);
@@ -621,13 +685,14 @@ impl Engine {
 
     /// The commits past the view `tip` up to `head` the job did not land, as the repository reads them, with whether git still has the tip and whether they change any file.
     pub(crate) fn span(
+        &self,
         repository: &Repository,
         tip: &ViewCommit,
         head: &ViewCommit,
     ) -> Result<UnreadSpan, CarryError> {
         let gone = !repository.holds(tip);
-        let past = repository.unread_since(tip, head)?;
         let to = repository.at(head)?;
+        let past = self.unread(repository, tip, head)?;
         let cancels = !gone && repository.at(tip)?.tree() == to.tree();
         Ok(UnreadSpan {
             from: tip.clone(),
@@ -652,7 +717,7 @@ impl Engine {
         Ok(repository.commit_of(tree, &[input], &message)?)
     }
 
-    /// Where a job with no tip on record stands in git, with `first` the layout's first tip when it gives one, else [`Engine::first_tip`] at HEAD: the newest landed point of the job's line from there, past the host's own commits, and the greatest change id the journal holds.
+    /// Where a job with no tip on record stands in git, with `first` the layout's first tip when it gives one, else [`Engine::first_tip`] at HEAD: the newest landed point of the job's line from there, past the host's own commits, or the commit before an older edit that a limited host left to this one, and the greatest change id the journal holds.
     ///
     /// # Errors
     /// Git or the record fails.
@@ -665,13 +730,14 @@ impl Engine {
             Some(first) => first,
             None => self.first_tip(repository, &repository.head()?)?,
         };
+        let tip = repository.landed_point(&first)?;
         Ok(FreshStart {
-            tip: repository.landed_point(&first)?,
+            tip: self.before_left_out(repository, tip)?,
             last: repository.last_change()?,
         })
     }
 
-    /// A native job's first tip, which the repository's start takes from its caller: `head` when no carry record stands at `head`, else the commit that last changed the carry record on the line of `head`, stepped back while the outputs it carried lag the record.
+    /// A native job's first tip, which the repository's start takes from its caller: `head` when no carry record stands at `head`, else the commit that last changed the carry record on the line of `head`, stepped back while the outputs it carried lag the record, those of a deliverable it leaves out apart.
     ///
     /// # Errors
     /// Git or the record fails.
@@ -688,13 +754,13 @@ impl Engine {
         let Some(mut at) = changed.into_iter().next() else {
             return Ok(head.clone());
         };
-        // Outputs a limited host saw edited and left out, whose edits the job reads though no later commit shows them.
-        let left_out: BTreeSet<RepoPath> = (Rows::at(&repository.at(head)?)?.rows.iter())
-            .filter(|row| {
-                self.row_kinds().kind_of(row) == Some(&fair_propagate::kinds::LEFT_OUT_EDIT)
-            })
-            .filter_map(|row| row.at().path().cloned())
-            .collect();
+        let limited_to = match self.active() {
+            Some(_) => (self.layers.in_use()).limited_to(repository.at(head)?.design()?),
+            None => None,
+        };
+        let works_on = |stage: &fair_layer::engine::Stage| {
+            (limited_to.as_ref()).is_none_or(|keys| keys.contains(&stage.deliverable))
+        };
         let mut last: Option<ViewCommit> = None;
         loop {
             let read = repository.read_of(&at)?;
@@ -715,7 +781,8 @@ impl Engine {
             for (path, carried) in record.outputs() {
                 let blob = tree.blob(path)?;
                 if blob.as_ref() != Some(carried.blob())
-                    && (left_out.contains(path) || blob != parent_tree.blob(path)?)
+                    && carried.by().is_none_or(works_on)
+                    && blob != parent_tree.blob(path)?
                 {
                     lags = true;
                     break;

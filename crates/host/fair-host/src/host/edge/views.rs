@@ -100,7 +100,7 @@ fn unread(job: &Job, now: &Published) -> Vec<OnLine> {
         return Vec::new();
     }
     let taken = slot.taken();
-    (job.repo.unread_since(tip, head).ok())
+    (job.engine.unread(&job.repo, tip, head).ok())
         .map_or_else(Vec::new, |unlanded| unlanded.commits)
         .into_iter()
         .filter(|logged| !taken.contains(&logged.commit))

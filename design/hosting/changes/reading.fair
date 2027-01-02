@@ -244,11 +244,17 @@ record HandEditSeen {
   asks_nothing: bool
 }
 
-fn owes_a_left_out_edit(edit: HandEditSeen, left_out: bool) → bool = (
-  ¬ edit.has_a_writer ∧ edit.was_carried ∧ left_out
+fn owes_a_left_out_edit(edit: HandEditSeen, left_out: bool, adds: bool) → bool = (
+  match (¬ edit.has_a_writer ∧ left_out, edit.was_carried)
+  | (false, _) → false
+  | (_, true) → edit.removed ∨ ¬ edit.stands_from_upstream
+  | _ → adds
 )
   rule an_edit_of_what_was_carried_and_is_left_out_is_recorded must when (
-    ¬ edit.has_a_writer ∧ edit.was_carried ∧ left_out
+    ¬ edit.has_a_writer ∧ edit.was_carried ∧ left_out ∧ ¬ edit.stands_from_upstream
+  ) then result
+  rule a_file_added_to_what_is_left_out_is_recorded must when (
+    ¬ edit.has_a_writer ∧ ¬ edit.was_carried ∧ left_out ∧ adds
   ) then result
   rule an_edit_of_what_the_host_works_on_opens_no_left_out_row must when edit.has_a_writer then ¬ result
 

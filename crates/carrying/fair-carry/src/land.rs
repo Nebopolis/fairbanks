@@ -1179,6 +1179,10 @@ impl StateRead<'_> {
             .flat_map(|(_, run)| run.closes.clone())
             .collect();
         closed.extend(rows.close(&worker_closes));
+        if matches!(change.ask(), Ask::Back { rows: true, .. }) && !dropped {
+            let took = crate::left_out::of_ties(engine, landed.design()?, &rows, ties_edited);
+            closed.extend(rows.take(took.iter().map(|(id, _, _)| id)));
+        }
         let opened = rows.opened_since(open);
         let mut looks = looked(repository, slot, &landing_tasks)?;
         if let Some(began) = self.owed().design().and_then(DesignRun::began)

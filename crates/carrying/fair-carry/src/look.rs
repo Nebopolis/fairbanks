@@ -503,9 +503,9 @@ fn run(
             match StateRead::ids(repository, &tip, &onto)? {
                 Some(_) if !builds => Out::Look(Looked::Held),
                 Some(built) => Out::Look(Looked::Ids(Box::new(built))),
-                None => Out::Look(Looked::Span(Box::new(Engine::span(
-                    repository, &tip, &head,
-                )?))),
+                None => Out::Look(Looked::Span(Box::new(
+                    engine.span(repository, &tip, &head)?,
+                ))),
             }
         }
         ReadAsk::Reader => read.reader(engine, repository)?,
@@ -589,7 +589,7 @@ impl StateRead<'_> {
                 .and_then(|run| run.findings().ok().map(|found| Gaps::of(found, heard)));
             let tree = repository.at(at)?;
             found = match tree.at() {
-                Ok(project) => engine.found_of(project.design(), || tree.at().ok(), || run),
+                Ok(project) => engine.found_of(project.design(), &tree, || run),
                 Err(_) => None,
             };
             if !failed.is_empty() {

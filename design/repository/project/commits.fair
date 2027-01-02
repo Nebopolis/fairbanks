@@ -303,15 +303,18 @@ fn described → set[CommitId] = (
     · match one.message.told().code | none → {} | @code → { code.id }
   )
 )
-fn unread_between(layout: Layout, from: Laid, to: Laid) → list[Logged]
-  | Layout.native, @f, @t → unread_of(log_between(f.code.id, OnLine.code { commit = t.code }), {})
-  | Layout.tooled { etc }, @f, @t → (
+fn unread_between(layout: Layout, from: Laid, to: Laid, passed_over: set[CommitId]) → list[Logged]
+  | Layout.native, @f, @t, _ → unread_of(
+    log_between(f.code.id, OnLine.code { commit = t.code }),
+    {}
+  )
+  | Layout.tooled { etc }, @f, @t, @passed → (
     match log_between(f.design.id, OnLine.design { commit = t.design })
     | @designs → (
       unread_of(designs, {})
       ++ unread_of(
         log_between(f.code.id, OnLine.code { commit = t.code }),
-        landed_by(designs) ∪ described
+        landed_by(designs) ∪ passed
       )
     )
   )
@@ -324,7 +327,7 @@ fn unread_between(layout: Layout, from: Laid, to: Laid) → list[Logged]
         ∨ (
           layout is tooled
           ∧ (
-            commit ∈ described
+            commit ∈ passed_over
             ∨ commit ∈ landed_by(log_between(from.design.id, OnLine.design { commit = to.design }))
           )
         )

@@ -139,10 +139,12 @@ impl StateRead<'_> {
         let mut rows = read.rows.clone();
         let mut closed = waiting.leave(&mut rows, &kinds);
         let design = checks.design_of(head)?;
-        let now = engine.recheck(repository, (head, &design), &rows, self.found())?;
-        closed.extend(rows.recheck(&now, &kinds));
         let mut writes = Writes::new();
         let landed = self.waiting_landed(engine, (repository, head), &tree)?;
+        // An edit this commit keeps is carried by it, so its row closes here.
+        let (checked, record) = ((head, &design), &landed.record);
+        let now = engine.recheck(repository, checked, record, &rows, self.found())?;
+        closed.extend(rows.recheck(&now, &kinds));
         for row in landed.noted {
             rows.add(row, &kinds);
         }

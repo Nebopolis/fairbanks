@@ -439,8 +439,8 @@ For example, `--deliverables design,page` works on the design and the documents 
 - A word that names nothing is refused at the start, also a kind that your design declares no deliverable of. To have the design itself questioned, it needs a [`deliver.design`](#a-design-that-workers-question-and-build-on). After you add one, run `fairbanks design fmt` and commit what it writes.
 - The job keeps its choice until it finishes. A later start that names none takes it. A start that names another set is refused.
 - What the host leaves out keeps its outputs and its record. The next host that has it still owes the work.
-- The host settles on the design check and on the declared checks of its deliverables. It also runs the checks that belong to no deliverable when it works on one whose work runs checks, such as `code`. Its design check reads the findings of its deliverables alone and says so.
-- A hand edit of a carried output it leaves out is recorded as a `left-out-edit` row. The next host that works on that output takes the edit.
+- The host settles on the design check and on the declared checks of its deliverables. It also runs the checks that belong to no deliverable when it works on one whose work runs checks, such as `code`. A check that a `workspace` declares runs only when you name that workspace too. Its design check reads the findings of its deliverables alone and says so.
+- A hand edit of what it leaves out is recorded as a `left-out-edit` row that names the deliverable: an edit of a carried output, a file added to a folder that the deliverable fills, or an edit of its ties. The next host that works on that deliverable reads from before the edit and takes it. An edit that you take back leaves no row.
 - A word that a rename leaves naming nothing fails the design check. Finish the job and start it with the new word.
 - An edit of a file that none of its deliverables writes or watches needs no reader, unless it changes what the design says.
 
