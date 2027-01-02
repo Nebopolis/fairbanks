@@ -402,10 +402,7 @@ fn a_promote_says_what_it_would_do_and_writes_nothing_until_asked() {
 
     assert!(ok, "{preview}");
     assert!(preview.contains("would write "), "{preview}");
-    assert!(
-        preview.contains("+fn pick(m: mood, x: color, s: paint.shade)"),
-        "{preview}"
-    );
+    assert!(preview.contains("+use paint { shade }"), "{preview}");
     assert!(
         preview.contains("+fn other(m: mood) → mood = m"),
         "{preview}"
@@ -424,7 +421,7 @@ fn a_promote_says_what_it_would_do_and_writes_nothing_until_asked() {
     let moved = read(&colors.join("design/moods.fair"));
     assert!(!moved.contains("extra."), "{moved}");
     assert!(!moved.contains("ideas."), "{moved}");
-    assert!(moved.contains("paint.shade.dark"), "{moved}");
+    assert!(moved.contains("use paint { shade }"), "{moved}");
     machine.passes(&colors, &["check", "design"]);
     let ties = read(&colors.join("design/meta/ties.tsv"));
     assert_eq!(
@@ -636,8 +633,8 @@ fn a_promote_rewrites_each_way_of_writing_a_landed_name() {
     let moved = read(&colors.join("design/moods.fair"));
     assert!(!moved.contains("colors."), "{moved}");
     assert!(!moved.contains("use extra.colors"), "{moved}");
-    assert!(moved.contains("s: paint.shade"), "{moved}");
-    assert!(!moved.contains("use paint"), "{moved}");
+    assert!(moved.contains("use paint { shade }"), "{moved}");
+    assert!(moved.contains("s: shade"), "{moved}");
     assert!(moved.contains("use extra.linux { peer_cred }"), "{moved}");
     machine.passes(&colors, &["check", "design"]);
 }
@@ -952,4 +949,49 @@ fn the_list_claims_nothing_of_what_landed_on_a_shallow_source() {
 
     assert!(printed.contains("holds "), "{printed}");
     assert!(!printed.contains("landed"), "{printed}");
+}
+
+#[test]
+fn a_landed_name_keeps_its_meaning_beside_a_binder_spelled_as_its_folder() {
+    let machine = Machine::new();
+    let (space, colors) = machine.ideas();
+    write(
+        &space.join("design/ideas/held.fair"),
+        "# fair\nuse extra.colors.paint { shade }\n\nfn held(paint: list[shade]) → bool = ∃ one ∈ paint · one = shade.dark\n",
+    );
+    machine.passes(&space, &["design", "fmt", "design"]);
+    machine.passes(&space, &["check", "design"]);
+
+    let (ok, printed) = machine.promote(&space, &["ideas.held"], &colors, "held.fair", true);
+
+    assert!(ok, "{printed}");
+    machine.passes(&colors, &["check", "design"]);
+}
+
+#[test]
+fn a_promote_that_would_take_a_name_from_a_node_of_the_project_is_refused() {
+    let machine = Machine::new();
+    let (space, colors) = machine.ideas();
+    write(
+        &colors.join("design/paint/own.fair"),
+        "# fair\nfn own(c: color) → color = c\n",
+    );
+    machine.passes(&colors, &["design", "fmt", "design"]);
+    write(
+        &space.join("design/other/color.fair"),
+        "# fair\nenum color =\n  | blue\n",
+    );
+    machine.passes(&space, &["design", "fmt", "design"]);
+    machine.passes(&space, &["check", "design"]);
+
+    let (ok, printed) = machine.promote(&space, &["other.color"], &colors, "paint/new.fair", true);
+
+    assert!(
+        !ok && printed.contains("would mean something else") && printed.contains("paint.own"),
+        "{printed}"
+    );
+    assert!(
+        !Disk::exists(&colors.join("design/paint/new.fair")),
+        "{printed}"
+    );
 }

@@ -386,6 +386,55 @@ struct Going<'a> {
     others: BTreeSet<&'a str>,
     folder: &'a str,
     moved: &'a BTreeSet<&'a str>,
+    /// The bare names that more than one folder would give the moved nodes' file.
+    clashing: BTreeSet<String>,
+}
+
+/// The last word of the dotted name `name`.
+fn bare(name: &str) -> &str {
+    name.rsplit('.').next().unwrap_or(name)
+}
+
+/// The bare names that the file `held`, once it holds the nodes `named`, would have from more than one folder: the landed names they use, their own, those the folder `folder` of `target` declares and those the file brings.
+fn clashing(
+    map: &Map,
+    named: &[&MapNode],
+    own: &str,
+    folder: &str,
+    target: &Map,
+    held: &str,
+) -> BTreeSet<String> {
+    let own = format!("std.extra.{own}.");
+    let mut from: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for node in named {
+        (from.entry(bare(&node.name).to_owned()).or_default()).insert(folder.to_owned());
+        let landed = (map.names_in(node))
+            .filter_map(|name| name.std.as_deref()?.strip_prefix(&own))
+            .filter_map(|rest| Some(target.top(target.longest(rest)?)));
+        for top in landed {
+            (from.entry(bare(&top.name).to_owned()).or_default()).insert(folder_of(&top.file));
+        }
+    }
+    for (name, folders) in &mut from {
+        let here = match folder {
+            "" => name.clone(),
+            folder => format!("{folder}.{name}"),
+        };
+        if target.top_named(&here).is_some() {
+            folders.insert(folder.to_owned());
+        }
+    }
+    for one in Use::all(held) {
+        for item in one.items.into_iter().flatten() {
+            let word = item.split_whitespace().last().unwrap_or(&item);
+            if let Some(folders) = from.get_mut(word) {
+                folders.insert(one.path.clone());
+            }
+        }
+    }
+    (from.into_iter())
+        .filter_map(|(name, folders)| (folders.len() > 1).then_some(name))
+        .collect()
 }
 
 /// What the moved nodes are as text of the target's own: their texts, the `use` lines they need, what their names mean, and what keeps them from moving.
@@ -453,18 +502,24 @@ impl Moving {
                     "" => format!("extra.{}.", going.own),
                     folder => format!("extra.{}.{folder}.", going.own),
                 };
-                // A name with its folder reads from anywhere in the project and clashes with none.
-                let qualifier = match folder.as_str() {
-                    "" => String::new(),
-                    folder if folder == going.folder => String::new(),
-                    folder => format!("{folder}."),
-                };
                 let names_top = found.is_some_and(|top| top.name == rest);
-                if qualifies(&space, chain) {
-                    edits.push((from..start, qualifier));
-                } else if chain.is_empty() && names_top {
-                    edits.push((start..start, qualifier));
+                let written_so = qualifies(&space, chain);
+                if !(written_so || chain.is_empty() && names_top) {
+                    continue;
                 }
+                // Bare with its `use` line, since a nearer name may be spelled as the folder; with its folder only where the bare name is from two.
+                let word = bare(found.map_or(rest, |top| top.name.as_str()));
+                let elsewhere = !folder.is_empty() && folder != going.folder;
+                let clashes = elsewhere && going.clashing.contains(word);
+                if elsewhere && !clashes {
+                    (self.uses.entry((folder.clone(), true)).or_default()).insert(word.to_owned());
+                }
+                let qualifier = if clashes {
+                    format!("{folder}.")
+                } else {
+                    String::new()
+                };
+                edits.push((from..start, qualifier));
                 continue;
             }
             meant.push(path.clone());
@@ -546,6 +601,33 @@ impl Moving {
         }
         format!("{}\n\n{}\n", text.trim_end(), self.texts.join("\n\n"))
     }
+}
+
+/// The nodes `named` of the space, which imports `imports` and the project's own design as `own`, as text for the file of `target` in the folder `folder` that holds `held`.
+fn moving(
+    map: &Map,
+    named: &[&MapNode],
+    (own, imports): (&Name, &BTreeMap<Name, ProjectImport>),
+    folder: &str,
+    target: &Map,
+    held: &str,
+) -> Moving {
+    let moved = named.iter().map(|node| node.key.as_str()).collect();
+    let going = Going {
+        clashing: clashing(map, named, own.as_str(), folder, target, held),
+        own: own.as_str(),
+        others: (imports.keys())
+            .map(Name::as_str)
+            .filter(|alias| *alias != own.as_str())
+            .collect(),
+        folder,
+        moved: &moved,
+    };
+    let mut moving = Moving::default();
+    for node in named {
+        moving.take(map, node, &going, target);
+    }
+    moving
 }
 
 /// The nodes `words` names in `design`, each at the top of a file, once.
@@ -947,22 +1029,11 @@ impl Opening {
         let own = own_alias(imports, &root, &codebase);
         let folder = folder_of(&file.to_string());
         let on_disk = into.join("design").join(file.to_string());
-        let moved_keys: BTreeSet<&str> = named.iter().map(|node| node.key.as_str()).collect();
-        let going = Going {
-            own: own.as_str(),
-            others: (imports.keys())
-                .map(Name::as_str)
-                .filter(|alias| *alias != own.as_str())
-                .collect(),
-            folder: &folder,
-            moved: &moved_keys,
-        };
         let target_at = target.at()?;
         let before = Map::of(target_at.design())?;
-        let mut moving = Moving::default();
-        for node in &named {
-            moving.take(&map, node, &going, &before);
-        }
+        let held = read_plain(&on_disk)?;
+        let texts = held.as_deref().unwrap_or_default();
+        let moving = moving(&map, &named, (&own, imports), &folder, &before, texts);
         let imports = target_at
             .settings
             .imports
@@ -976,7 +1047,7 @@ impl Opening {
             Ok(renamed) => renamed,
             Err(why) => return Ok(Err(why)),
         };
-        let text = moving.file_text(read_plain(&on_disk)?);
+        let text = moving.file_text(held);
         let edit = match taken(target_at.design(), &file, text)? {
             Ok(edit) => edit,
             Err(why) => return Ok(Err(ScratchRefused::Untaken(why))),
