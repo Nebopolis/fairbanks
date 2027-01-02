@@ -3443,3 +3443,22 @@ fn a_second_start_and_a_launched_host_warn_of_other_deliverables() {
         text(&launched[0])
     );
 }
+
+#[test]
+fn a_restarted_server_takes_back_its_host_on_its_deliverables() {
+    let (machine, root) = (Machine::new(), TempDir::repo());
+    let carry: Carry = format!(
+        r#"{{"initialized":true,"jobs":[{{"root":"{}","hold":{{"Served":{{"paused":true,"mode":"in_session","deliverables":["page"]}}}},"after":null}}]}}"#,
+        root.path().display()
+    )
+    .parse()
+    .unwrap();
+    serve_script(
+        machine.plugin("sup", None),
+        root.path(),
+        Some(carry),
+        vec![Some(line(&call(1, "status", "{}")))],
+    );
+    let asked = machine.side.asked_for.lock().unwrap().clone();
+    assert_eq!(asked, [Active::try_from(vec!["page".to_owned()]).ok()]);
+}

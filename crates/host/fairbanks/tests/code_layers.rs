@@ -9166,3 +9166,59 @@ fn an_answer_stays_in_the_brief_as_another_task_of_its_tile_is_accepted() {
     let after = common::heard(&host.brief(&caller, calls::Brief {}).unwrap());
     assert!(after.contains("Use the first name."), "{after}");
 }
+
+#[test]
+fn a_limited_host_owes_no_compile_of_a_consumer_it_leaves_out_and_runs_the_projects_checks() {
+    let backend = FakeBackend::new();
+    let repo = Repo::init(
+        "limited-consumer",
+        "# fair 1.0\ndeliver.check layout { program = \"cargo\", args = [\"fmt\", \"--all\"] }\n",
+        &[
+            (
+                "design/shared/shared.fair",
+                "# fair\nvia deliver.code { path = \"../crates/shared\" }\npub enum shade = red | blue\n",
+            ),
+            (
+                "crates/shared/Cargo.toml",
+                "[package]\nname = \"shared\"\nversion = \"0.1.0\"\n\n[workspace]\n",
+            ),
+            (
+                "design/consumer/consumer.fair",
+                "# fair\nvia deliver.code { path = \"../crates/consumer\" }\nrecord swatch { name: text }\n",
+            ),
+            (
+                "crates/consumer/Cargo.toml",
+                "[package]\nname = \"consumer\"\nversion = \"0.1.0\"\n\n[dependencies]\nshared = { path = \"../shared\" }\n\n[workspace]\n",
+            ),
+            ("crates/consumer/src/lib.rs", "pub fn old() {}\n"),
+        ],
+    );
+    let formatted = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&formatted);
+    let runner = CannedCargo::ending(move |call| {
+        if call.is("fmt") {
+            counted.fetch_add(1, Ordering::SeqCst);
+        }
+        call.names("crates/consumer")
+            .then(|| call.failed("error: the consumer does not build\n"))
+    });
+    let mut options = common::options(backend.index(), false);
+    options.check_runner = runner;
+    let host = common::background_on(&repo.0, &backend, options, &["shared"]);
+    let host = TestHost::new(host.unwrap(), &repo.0);
+    host.run(
+        &["module_map".to_owned()],
+        &["crates/shared".to_owned()],
+        None,
+    )
+    .unwrap();
+    let text = |path: &str| {
+        (path == "crates/shared/src/lib.rs")
+            .then(|| "pub enum Shade {\n    Red,\n    Blue,\n}\n".to_owned())
+    };
+    carry_with(&repo, &backend, &host, &text);
+    host.poke();
+    carry_with(&repo, &backend, &host, &text);
+    assert_eq!(host.status(calls::Status {}).slot.change, None);
+    assert!(formatted.load(Ordering::SeqCst) > 0);
+}

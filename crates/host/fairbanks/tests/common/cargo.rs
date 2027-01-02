@@ -78,6 +78,11 @@ impl CargoCall {
         self.args.first().is_some_and(|arg| arg == subcommand)
     }
 
+    /// Whether one of its words names `part`.
+    pub(crate) fn names(&self, part: &str) -> bool {
+        self.args.iter().any(|arg| arg.contains(part))
+    }
+
     /// The one test it runs, by its path in its crate, where it runs one.
     pub(crate) fn test(&self) -> Option<&str> {
         self.after("--exact")

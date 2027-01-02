@@ -62,6 +62,17 @@ pub mod kinds {
         reviewer_closes: false,
         seen: Seen::ByPlace,
     };
+    /// A row of a hand edit of an output a limited host leaves out, which stays until a host that works on it takes the edit: `left-out-edit`.
+    pub static LEFT_OUT_EDIT: RowKind = RowKind {
+        head: fair_base::fixed!(RowHead, "left-out-edit"),
+        rechecked: true,
+        land_opens: false,
+        joins: Joins::Never,
+        written_over: WrittenOver::Always,
+        worker_judges: false,
+        reviewer_closes: false,
+        seen: Seen::ByPlace,
+    };
     /// A row of the ties table whose code an edit's commits moved with nothing to say for certain where, of a role no layer of its kind states, which a person closes: `lost-row`.
     pub static LOST_ROW: RowKind = RowKind {
         head: fair_base::fixed!(RowHead, "lost-row"),
@@ -163,13 +174,14 @@ pub mod kinds {
     };
 
     /// Every kind of the engine's own, in order.
-    pub(crate) static ALL: [&RowKind; 13] = [
+    pub(crate) static ALL: [&RowKind; 14] = [
         &DIAGNOSTIC,
         &IMPORT,
         &CHECK,
         &CASCADE_DROPPED,
         &DROPPED,
         &HAND_EDIT,
+        &LEFT_OUT_EDIT,
         &LOST_ROW,
         &OVERLAP,
         &REPORTED,

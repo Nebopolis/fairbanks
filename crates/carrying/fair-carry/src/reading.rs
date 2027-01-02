@@ -1191,6 +1191,10 @@ impl HandEdits<'_> {
         }
         let writers = self.works.writers(path);
         let Some((first, _)) = writers.first() else {
+            // The record keeps the carried blob, so a host that works on the output still finds the edit.
+            if carried.is_some() && self.at.leaves(path) {
+                left.opened.push(left_out_row(path, self.from));
+            }
             return Ok(());
         };
         let upstream = origin.is_some_and(|origin| origin.stands());
@@ -1556,6 +1560,17 @@ fn lost_row(tie: &Tie) -> Row {
         .suggesting(fair_base::CitedText::from(
             "Point the row at the code, or remove it.",
         ));
+    fair_propagate::row_of_noted(&noted)
+}
+
+/// The row of a hand edit of an output a limited host leaves out.
+fn left_out_row(path: &RepoPath, from: &ViewCommit) -> Row {
+    let text = format!(
+        "{path} was edited after {from}, and this host leaves its deliverable out. The next host that works on it takes the edit."
+    );
+    let found = fair_base::FindingKind::from(fair_base::ReportKind::CONCRETE_EDIT_NEEDED);
+    let at = RowAt::Path(path.clone());
+    let noted = Noted::new(&kinds::LEFT_OUT_EDIT, at, found, fair_base::said!(&text));
     fair_propagate::row_of_noted(&noted)
 }
 

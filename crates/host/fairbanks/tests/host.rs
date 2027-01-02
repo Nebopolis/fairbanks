@@ -11398,3 +11398,98 @@ fn a_limited_host_asks_a_reader_for_an_edit_of_what_it_works_on() {
         "{next:?}"
     );
 }
+
+#[test]
+fn a_hand_edit_a_limited_host_leaves_out_is_taken_by_the_next_host_that_works_on_it() {
+    let (repo, host) = two_pages("leftoutedit");
+    assert_eq!(carry_all(&host, "first\n"), (1, 1));
+    host.finish(common::MERGE).unwrap();
+    drop(host);
+
+    let host = common::in_session_on(repo.path(), given(), &["notes_guide"]).unwrap();
+    repo.write("docs/door.md", "# Door\n\n## Door\n\nby hand\n");
+    common::commit_all(repo.path());
+    assert!(matches!(
+        host.step(calls::Step {}).unwrap().next,
+        NextStep::Stands { .. }
+    ));
+    // The limited host lands after the edit, which moves the carry record past it.
+    repo.write("design/notes/pub.fair", &notes("jottings"));
+    common::commit_all(repo.path());
+    assert_eq!(carry_all(&host, "second\n"), (1, 0));
+    assert!(repo.read(".fair/findings").contains("left-out-edit"));
+    host.finish(common::MERGE).unwrap();
+    drop(host);
+
+    let host = common::in_session(repo.path(), given()).unwrap();
+    let next = host.step(calls::Step {}).unwrap().next;
+    let NextStep::Task { brief, .. } = next else {
+        panic!("the edit is owed: {next:?}");
+    };
+    let brief = common::heard(&brief);
+    assert!(brief.contains("docs/door.md"), "{brief}");
+}
+
+#[test]
+fn a_limited_host_whose_word_a_rename_orphans_fails_its_design_check() {
+    let (repo, host) = two_pages("orphaned");
+    assert_eq!(carry_all(&host, "first\n"), (1, 1));
+    host.finish(common::MERGE).unwrap();
+    drop(host);
+
+    let host = common::in_session_on(repo.path(), given(), &["notes_guide"]).unwrap();
+    let renamed = format!("{ROOT}{DOOR_DOC}").replace("notes_guide", "jotter_guide");
+    repo.write("design/root.fair", &renamed);
+    common::commit_all(repo.path());
+    let ran = host
+        .check(&Caller::default(), check_call("design"))
+        .unwrap();
+    let CheckReply::Ran { result, .. } = ran else {
+        panic!("the design check ran: {ran:?}");
+    };
+    let said = excerpt(&result);
+    assert!(
+        said.contains("`notes_guide` names no deliverable"),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_limited_land_keeps_an_output_that_passes_to_a_deliverable_it_leaves_out() {
+    let (repo, host) = two_pages("passed");
+    assert_eq!(carry_all(&host, "first\n"), (1, 1));
+    host.finish(common::MERGE).unwrap();
+    drop(host);
+
+    let host = common::in_session_on(repo.path(), given(), &["notes_guide"]).unwrap();
+    let moved = format!("{ROOT}{DOOR_DOC}").replace("../docs/notes.md", "../docs/jottings.md");
+    let taker = ROOT
+        .trim_start_matches("# fair\n")
+        .replace("notes_guide", "old_guide");
+    repo.write("design/root.fair", &format!("{moved}{taker}"));
+    common::commit_all(repo.path());
+    loop {
+        match host.step(calls::Step {}).unwrap().next {
+            NextStep::Stands { .. } => break,
+            NextStep::Task { task: None, .. } => {
+                let kinds = [("design/root.fair", EditKind::Instructions)];
+                let given = common::reading("The page moved.", &kinds);
+                host.reading(&Caller::default(), calls::Reading { given })
+                    .unwrap();
+            }
+            NextStep::Task { workspace, .. } => {
+                fair_os::Disk::make_dir(&workspace.join("docs")).unwrap();
+                common::write(workspace.join("docs/jottings.md"), &page("moved\n"));
+                submit(&host);
+            }
+        }
+    }
+    assert!(
+        repo.git(&["show", "HEAD:docs/jottings.md"])
+            .contains("moved")
+    );
+    assert!(
+        repo.git(&["show", &format!("HEAD:{PAGE}")])
+            .contains("first")
+    );
+}

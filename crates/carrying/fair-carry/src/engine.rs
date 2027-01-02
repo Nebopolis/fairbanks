@@ -513,6 +513,13 @@ impl Engine {
             .collect();
         let kinds = self.row_kinds();
         for row in open.iter() {
+            if kinds.kind_of(row) == Some(&fair_propagate::kinds::LEFT_OUT_EDIT)
+                && let Some(path) = row.at().path()
+                && snapshot.blob(path)?.as_ref()
+                    != (record.outputs().get(path)).map(fair_propagate::CarriedOutput::blob)
+            {
+                rows.push(row.clone());
+            }
             let dropped = kinds.kind_of(row) == Some(&fair_propagate::kinds::CASCADE_DROPPED);
             if dropped && row.at().path().is_some_and(|path| stale.contains(path)) {
                 rows.push(row.clone());
@@ -677,6 +684,13 @@ impl Engine {
         let Some(mut at) = changed.into_iter().next() else {
             return Ok(head.clone());
         };
+        // Outputs a limited host saw edited and left out, whose edits the job reads though no later commit shows them.
+        let left_out: BTreeSet<RepoPath> = (Rows::at(&repository.at(head)?)?.rows.iter())
+            .filter(|row| {
+                self.row_kinds().kind_of(row) == Some(&fair_propagate::kinds::LEFT_OUT_EDIT)
+            })
+            .filter_map(|row| row.at().path().cloned())
+            .collect();
         let mut last: Option<ViewCommit> = None;
         loop {
             let read = repository.read_of(&at)?;
@@ -696,7 +710,9 @@ impl Engine {
             let mut lags = false;
             for (path, carried) in record.outputs() {
                 let blob = tree.blob(path)?;
-                if blob.as_ref() != Some(carried.blob()) && blob != parent_tree.blob(path)? {
+                if blob.as_ref() != Some(carried.blob())
+                    && (left_out.contains(path) || blob != parent_tree.blob(path)?)
+                {
                     lags = true;
                     break;
                 }

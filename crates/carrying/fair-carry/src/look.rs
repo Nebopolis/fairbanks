@@ -719,7 +719,7 @@ impl StateRead<'_> {
             Ok(at) => {
                 let in_use = engine.layers().in_use();
                 if let Some(keys) = in_use.limited_to(at.design()) {
-                    on = on.settling(keys);
+                    on = on.settling(keys, in_use.runs_project_checks(at.design()));
                 }
                 (in_use.read(at).runs())
                     .map_err(|(layer, e)| CarryError(Carried::Layer(layer, e)))?

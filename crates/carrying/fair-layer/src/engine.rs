@@ -1720,6 +1720,17 @@ impl InUse {
         Some(keys.filter(|key| self.works_on(design, *key)).collect())
     }
 
+    /// Whether it works on a deliverable of `design` whose layers run checks, which the project's own checks then settle too.
+    #[must_use]
+    pub fn runs_project_checks(&self, design: &Design) -> bool {
+        self.kinds.iter().any(|kind| {
+            kind.layers().iter().any(|layer| layer.facts().runs_checks)
+                && (design.deliverables().iter()).any(|deliverable| {
+                    deliverable.kind == *kind.name() && self.works_on(design, deliverable.key)
+                })
+        })
+    }
+
     /// The project `at`, read with each layer of each kind over each deliverable of its kind its design declares that it works on, in layer order, then the design's order; no shape is read yet, nor any hold resolved to a stage.
     #[must_use]
     pub fn read<'a>(&'a self, at: ProjectAt<'a>) -> Revision<'a> {

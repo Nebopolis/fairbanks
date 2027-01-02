@@ -913,6 +913,21 @@ pub(crate) fn background_as(
     )
 }
 
+/// [`background`] on a host that works on the deliverables `words` name.
+pub(crate) fn background_on(
+    root: &Path,
+    backend: &FakeBackend,
+    options: Options,
+    words: &[&str],
+) -> Result<Arc<Host>, fair_host::Error> {
+    let words: Vec<String> = words.iter().map(|word| (*word).to_owned()).collect();
+    let ask = StartAsk {
+        deliverables: Some(Active::try_from(words).unwrap()),
+        ..asking(HostMode::Background)
+    };
+    Host::start(claim(root)?, &jobs(backend), ask, options)
+}
+
 /// A host whose tasks run on `backend`'s sessions, carried with the layers of `targets`.
 pub(crate) fn background_with(
     root: &Path,

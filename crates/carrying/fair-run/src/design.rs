@@ -64,6 +64,8 @@ struct RunOf {
     only: Option<NodePath>,
     /// The deliverables whose findings it read, every one where none.
     active: Option<fair_layer::Active>,
+    /// A word of them that names no deliverable of the design it read, which fails it.
+    unnamed: Option<String>,
 }
 
 /// Why a revision's design check could not be joined: the project's part, or one stage's.
@@ -187,6 +189,11 @@ impl DesignCheck {
 
     /// The run of the design check of what `at` reads, which holds why a design or a file the project reads did not read.
     fn ran(&self, at: Result<ProjectAt<'_>, ProjectError>) -> Result<DesignRun, RunError> {
+        let unnamed = at.as_ref().ok().and_then(|at| {
+            let active = self.in_use.active()?;
+            let unnamed = active.unnamed(self.in_use.language(), at.design())?;
+            Some(unnamed.word)
+        });
         let read = match at.map_err(Unjoined::from).and_then(|at| self.join(at)) {
             Ok(checked) => Ok(checked),
             Err(error) if error.failure().of_the_files() => Err(RunError::from(error)),
@@ -197,6 +204,7 @@ impl DesignCheck {
                 read,
                 only: self.only.clone(),
                 active: self.in_use.active().cloned(),
+                unnamed,
             }),
             before: None,
         })
@@ -504,12 +512,18 @@ impl DesignRun {
         if let Some(active) = &self.of.active {
             lines.push(format!("Checked for the deliverables {active} alone."));
         }
+        if let Some(word) = &self.of.unnamed {
+            lines.push(format!(
+                "`{word}` names no deliverable of the design, so nothing of it is carried. Finish the job and start it with the words the design has."
+            ));
+        }
         lines.push(format!("Read {files} .fair files."));
         if stood > 0 {
             lines.push(format!(
                 "{stood} more errors and warnings were there before this work, so they fail nothing here."
             ));
         }
+        let failed = failed || self.of.unnamed.is_some();
         concluded((call, on), lines, &counted, failed, found)
     }
 }
