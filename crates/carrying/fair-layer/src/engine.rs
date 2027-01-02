@@ -1862,13 +1862,6 @@ impl<'a> Revision<'a> {
         self.in_use.works_on(self.at.design(), key)
     }
 
-    /// Whether a deliverable its host leaves out ships `path`.
-    #[must_use]
-    pub fn leaves(&self, path: &RepoPath) -> bool {
-        (self.at.design().deliverables().iter())
-            .any(|deliverable| !self.works_on(deliverable.key) && deliverable.entry().covers(path))
-    }
-
     /// The files the targets' derives write at this revision, each derived once from the revision's file, each the revision does not already hold so.
     ///
     /// # Errors

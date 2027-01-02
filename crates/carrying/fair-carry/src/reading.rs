@@ -1090,7 +1090,9 @@ impl StateRead<'_> {
         let mut opened: Vec<Row> = moves.asked.iter().map(lost_row).collect();
         opened.extend(new_findings(design, &lost, &open));
         let record = CarryRecord::at(&after, engine.layers())?;
+        let whole = engine.whole_works(&after, found)?;
         let edits = HandEdits {
+            whole: whole.as_ref(),
             repository,
             before: &before,
             at: &after_at,
@@ -1107,13 +1109,14 @@ impl StateRead<'_> {
         let judged =
             crate::change::RowsJudged::of(&works, &rows, after_at.at(), answered.compared());
         // A node the layers of a left-out deliverable judge is not one no layer carries back.
-        let unjudged = if engine.active().is_none() {
-            judged.unjudged.clone()
-        } else {
-            let whole = engine.whole();
-            let at = whole.read(after.at()?, found);
-            let works = Engine::works(&at)?;
-            crate::change::RowsJudged::of(&works, &rows, at.at(), answered.compared()).unjudged
+        // The host's own works, read with the edit's rows, and the whole engine's must both leave a node unjudged.
+        let unjudged: BTreeSet<_> = match &whole {
+            None => judged.unjudged.clone(),
+            Some(all) => {
+                let by_all =
+                    crate::change::RowsJudged::of(all, &rows, after_at.at(), answered.compared());
+                (judged.unjudged.intersection(&by_all.unjudged).copied()).collect()
+            }
         };
         opened.extend((unjudged.iter()).map(|node| unjudged_row(*node, &taken.from)));
         let back_rows = !rows.is_empty() && !judged.units.is_empty();
@@ -1170,13 +1173,15 @@ struct HandEdits<'f> {
     at: &'f Revision<'f>,
     works: &'f Works,
     record: &'f CarryRecord,
+    /// The works of the whole engine, on a limited host.
+    whole: Option<&'f Works>,
     /// Where the edit began.
     from: &'f ViewCommit,
     answered: &'f Answered<'f>,
 }
 
 impl HandEdits<'_> {
-    /// Adds to `left` what becomes of `path`, which the edit's commits left as `file`, from where `origin` says they come; nothing for a path no unit writes, or one that stands as it was carried.
+    /// Adds to `left` what becomes of `path`, which the edit's commits left as `file`, from where `origin` says they come; nothing for a path that stands as it was carried, or that no unit writes but for the row of one a limited host leaves out.
     fn read(
         &self,
         (path, file): (&RepoPath, Option<&TreeFile>),
@@ -1191,7 +1196,7 @@ impl HandEdits<'_> {
         let writers = self.works.writers(path);
         let Some((first, _)) = writers.first() else {
             // The record keeps the carried blob, so a host that works on the output still finds the edit.
-            if carried.is_some() && self.at.leaves(path) {
+            if carried.is_some() && self.whole.is_some_and(|all| !all.writers(path).is_empty()) {
                 left.opened.push(left_out_row(path, self.from));
             }
             return Ok(());

@@ -6774,7 +6774,10 @@ fn append_worker_checks_brief(
         && let Ok(consumers) =
             fair_run::cargo_consumer_checks(tree, deliverables, stage.deliverable)
     {
-        for (consumer_key, check_name) in consumers {
+        let worked = consumers
+            .into_iter()
+            .filter(|(key, _)| revision.works_on(*key));
+        for (consumer_key, check_name) in worked {
             let label = design.shown(consumer_key).cited();
             entries.push(format!("`{check_name}` ({label})"));
         }

@@ -58,7 +58,7 @@ effect start_host writes serve_run.bound_at, serve_run.mode, serve_run.starts_pa
     ∧ (fits_a_socket(serve_run.asked) ⇒ serve_run.bound_at' = serve_run.asked)
     ∧ serve_run.mode' = HostMode.external
     ∧ serve_run.starts_paused' = serve_run.asked_paused
-    ∧ serve_run.works_words' = serve_run.asked_words
+    ∧ (serve_run.asked_words ≠ [] ⇒ serve_run.works_words' = serve_run.asked_words)
   )
 effect stop_host writes serve_run.bound_at
   rule leaves_no_socket must then serve_run.bound_at' = none

@@ -248,6 +248,22 @@ impl Engine {
         self.clone().with_active(None)
     }
 
+    /// The works of the whole engine over `tree`, on a limited host; none on a full one, whose own works are whole.
+    ///
+    /// # Errors
+    /// A layer, the design or the tree does not read.
+    pub(crate) fn whole_works(
+        &self,
+        tree: &Snapshot<'_>,
+        found: &Found,
+    ) -> Result<Option<Works>, CarryError> {
+        if self.active().is_none() {
+            return Ok(None);
+        }
+        let whole = self.whole();
+        Ok(Some(Engine::works(&whole.read(tree.at()?, found))?))
+    }
+
     /// Whether every word of `active` is a kind, which no design has to be read for.
     #[must_use]
     pub fn kinds_alone(&self, active: &crate::Active) -> bool {
@@ -282,7 +298,7 @@ impl Engine {
         self.layers.in_use().read_found(at, found)
     }
 
-    /// The findings of the design check `run` makes that the deliverables of `design` show, with the layers that show them: none at all, without calling `run`, where no deliverable holds a check code; `None` where the check gave no verdict, which leaves a snapshot as it was.
+    /// The findings that the deliverables of `design` show, of the design check `run` makes, or on a limited host of a whole one over `at`, with the layers that show them: none at all, without calling either, where no deliverable holds a check code; `None` where the check gave no verdict, which leaves a snapshot as it was.
     pub(crate) fn found_of<'p>(
         &self,
         design: &Design,
@@ -515,8 +531,8 @@ impl Engine {
         for row in open.iter() {
             if kinds.kind_of(row) == Some(&fair_propagate::kinds::LEFT_OUT_EDIT)
                 && let Some(path) = row.at().path()
-                && snapshot.blob(path)?.as_ref()
-                    != (record.outputs().get(path)).map(fair_propagate::CarriedOutput::blob)
+                && let Some(carried) = record.outputs().get(path)
+                && snapshot.blob(path)?.as_ref() != Some(carried.blob())
             {
                 rows.push(row.clone());
             }

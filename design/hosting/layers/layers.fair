@@ -271,10 +271,6 @@ record Revision { in_use: InUse, at: ProjectAt, found: Found }
     ∃ d ∈ design_of(self.at).deliverables · d.key = key ∧ self.in_use.works_on(d)
   )
   op runs_project_checks(self) → bool = ∃ stage ∈ self.stages() · stage.layer.facts().runs_checks
-  op leaves(self, path: RepoPath) → bool = (
-    ∃ d ∈ design_of(self.at).deliverables · ¬ self.in_use.works_on(d) ∧ entry_covers(d.entry, path)
-  )
-    rule a_host_with_no_choice_leaves_nothing must when self.in_use.active = none then ¬ result
   op of_layer(self, layer: LayerInUse) → list[Stage] = (
     each stage ∈ self.stages() where stage.layer.name() = layer.name() · stage
   )

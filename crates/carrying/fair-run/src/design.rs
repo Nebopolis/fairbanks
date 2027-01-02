@@ -523,7 +523,10 @@ impl DesignRun {
                 "{stood} more errors and warnings were there before this work, so they fail nothing here."
             ));
         }
-        let failed = failed || self.of.unnamed.is_some();
+        // A word that named nothing before this work is no fault of it.
+        let orphaned = self.of.unnamed.is_some()
+            && (self.before.as_ref()).is_none_or(|before| before.unnamed.is_none());
+        let failed = failed || orphaned;
         concluded((call, on), lines, &counted, failed, found)
     }
 }
@@ -668,6 +671,7 @@ mod tests {
         LayerError,
         UndeclaredCode,
         MixedSeverities,
+        Quiet,
     }
 
     struct TestLayer {
@@ -704,6 +708,7 @@ mod tests {
 
         fn check(&self, over: &Over<'_>, (): &(), found: &mut Findings) -> Result<(), LayerError> {
             match self.mode {
+                CheckMode::Quiet => Ok(()),
                 CheckMode::LayerError => {
                     // Trigger a `fair_lang::Error` wrapped into `LayerError(Laid::Language(..))`,
                     // a fault of the layer rather than of the project's files.
@@ -768,6 +773,18 @@ mod tests {
         let writes = folder.fmt().unwrap().unwrap();
         let folder = folder.write(&writes).unwrap();
         (scratch, folder)
+    }
+
+    #[test]
+    fn a_word_that_named_nothing_before_a_work_fails_no_run_of_it() {
+        let (in_use, opening) = design_check_with(CheckMode::Quiet);
+        let (_scratch, folder) = formatted_crate_folder(&opening);
+        let words = fair_layer::Active::try_from(vec!["gone".to_owned()]).unwrap();
+        let check = DesignCheck::over(Arc::new(in_use.with_active(Some(&words))));
+        let run = check.check(folder.at().unwrap()).unwrap();
+        assert!(!run.result(None, None).outcome().passed());
+        let before = check.check(folder.at().unwrap()).unwrap();
+        assert!(run.since(before).result(None, None).outcome().passed());
     }
 
     #[test]

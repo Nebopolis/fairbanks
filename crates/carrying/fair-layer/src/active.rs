@@ -91,9 +91,12 @@ impl Active {
         })
     }
 
-    /// The first word that names no kind of `kinds` and no deliverable of `design`.
+    /// The first word that names no kind of `kinds` and no deliverable of `design`; none where a file of the design does not read, which may hold what a word names.
     #[must_use]
     pub fn unnamed(&self, kinds: &Kinds, design: &Design) -> Option<Unnamed> {
+        if !design.unread().is_empty() {
+            return None;
+        }
         let kinds: Vec<String> = (kinds.iter())
             .map(|kind| kind.name().word().to_string())
             .collect();

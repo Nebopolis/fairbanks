@@ -9282,3 +9282,62 @@ fn a_limited_land_keeps_an_output_that_passes_to_a_deliverable_it_leaves_out() {
             .contains("Shade")
     );
 }
+
+#[test]
+fn a_limited_land_removes_a_dropped_crate_that_a_left_out_workspace_holds() {
+    let backend = FakeBackend::new();
+    let shade = "pub enum shade = red | blue\n";
+    let shared = format!("# fair\nvia deliver.code {{ path = \"../crates/shared\" }}\n{shade}");
+    let repo = Repo::init(
+        "limited-dropped",
+        "# fair 1.0\n",
+        &[
+            (
+                "design/all/all.fair",
+                "# fair\nvia deliver.workspace { path = \"../crates\" }\n",
+            ),
+            ("design/shared/shared.fair", &shared),
+            (
+                "crates/shared/Cargo.toml",
+                "[package]\nname = \"shared\"\nversion = \"0.1.0\"\n\n[workspace]\n",
+            ),
+            (
+                "design/other/other.fair",
+                "# fair\nvia deliver.code { path = \"../crates/other\" }\n",
+            ),
+            (
+                "crates/other/Cargo.toml",
+                "[package]\nname = \"other\"\nversion = \"0.1.0\"\n\n[workspace]\n",
+            ),
+        ],
+    );
+    let host = repo.start(&backend);
+    let code = "pub enum Shade {\n    Red,\n    Blue,\n}\n";
+    let (_, carried) = drive_crate(
+        &host,
+        &repo,
+        &backend,
+        "crates/shared",
+        code,
+        "shade\tsrc/lib.rs\tShade\tcarries\n",
+    );
+    carried.unwrap();
+    carry(&repo, &backend, &host);
+    host.finish(common::MERGE).unwrap();
+    drop(host);
+
+    let host = common::background_on(
+        &repo.0,
+        &backend,
+        common::options(backend.index(), false),
+        &["other"],
+    );
+    let host = TestHost::new(host.unwrap(), &repo.0);
+    // The crate's declaration goes, and the workspace left out still holds its folder.
+    repo.write("design/shared/shared.fair", &format!("# fair\n{shade}"));
+    repo.git(&["add", "."]);
+    repo.git(&["commit", "--quiet", "-m", "Drop the declaration"]);
+    host.poke();
+    carry(&repo, &backend, &host);
+    assert_eq!(repo.git(&["ls-files", "crates/shared/src/lib.rs"]), "");
+}
