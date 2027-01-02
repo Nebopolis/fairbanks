@@ -7,7 +7,7 @@ use fair_propagate::{CarryRecord, Row, Rows};
 
 use super::{
     Checks, DesignFile, Diff, Host, JobCommit, RepoPath, RowAt, StatedTies, Story, Verdict,
-    ViewCommit, git, note, notes,
+    ViewCommit, git, note, notes, write,
 };
 use crate::{Carrying, Direction};
 
@@ -181,6 +181,22 @@ fn a_squash_of_a_left_out_edit_is_read_from_before_it() {
     git(at, &["switch", "--quiet", "-c", "squashed", &base]);
     git(at, &["merge", "--quiet", "--squash", &tip]);
     git(at, &["commit", "--quiet", "-m", "Squash"]);
+    assert_eq!(story.working_on(&[]).reads_from(), before);
+}
+
+#[test]
+fn a_left_out_edit_is_read_from_before_it_however_many_edits_follow() {
+    let story = two_notes(true).working_on(&["part0"]);
+    let before = story.head();
+    let mut host = Host::start(&story);
+    edited(&mut host, &[(LEFT, Some("By hand.\n"))]);
+    widened(&mut host);
+    drop(host);
+    let at = story.dir.path();
+    for edit in 0..101 {
+        write(&at.join(LEFT), &format!("By hand, edit {edit}.\n"));
+        git(at, &["commit", "--quiet", "-a", "-m", "A later edit"]);
+    }
     assert_eq!(story.working_on(&[]).reads_from(), before);
 }
 

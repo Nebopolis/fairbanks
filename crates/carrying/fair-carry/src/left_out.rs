@@ -14,9 +14,6 @@ use fair_ties::{TieRows as _, TiesEdit, TiesTable};
 
 use crate::{CarryError, Engine};
 
-/// How many changes of a place a start looks through for the edit that a row records.
-const REACH: usize = 100;
-
 /// The row of an edit of the file `path` made after `from`, which waits for `deliverable`.
 pub(crate) fn file_row(path: &RepoPath, deliverable: NodeKey, from: &ViewCommit) -> Row {
     let left = LeftTo {
@@ -213,7 +210,7 @@ fn older<K: Line, V: PartialEq>(
         return Ok(from);
     }
     let mut found = None;
-    for changed in repository.path_commits(to, path, REACH)? {
+    for changed in repository.path_commits(to, path, usize::MAX)? {
         let Some(parent) = repository.parent(&changed)? else {
             break;
         };
