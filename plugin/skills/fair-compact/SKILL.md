@@ -149,7 +149,7 @@ Use the form that lets the checker rule out the design that breaks each guarante
 - A rule `via observed.fact { of = COMPONENT, source = "..." }` is the outside world speaking, assumed before every step. It is no open item, and neither is the contract of a function `via observed`. On something the design defines itself it is an error. A false one gives no finding: a probe whose `rule` names it observes it. To choose between the two, ask what you would fix if the rule turned out false. The code or the design: a plain rule. Your picture of the world: a fact.
 - The check asks whether each given rule and each fact conflicts with the other rules, contracts and bodies. A conflict is an error, and so is a question it cannot answer.
 
-Fill a hole with `fairbanks design resolve DIR NODE VALUE`. No decision node records it. It inlines a const that only held the hole, so it refuses a hole that another folder names through a `use` line, since no value can stand there. `fairbanks design set` refuses a hole too. Edit such a hole's value in by hand, and run `fairbanks check design`.
+Fill a hole with `fairbanks design set DIR NODE VALUE`. It keeps the const, so that a tie can name it and a later `set` can change it. `fairbanks design resolve DIR NODE VALUE` inlines a const that only held the hole, so it refuses a hole that another folder names through a `use` line, since no value can stand there. Both refuse a value that the hole rules out. No decision node records either.
 
 ### 10. Tie the model to the code
 

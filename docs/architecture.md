@@ -292,7 +292,7 @@ Work starts only after the save, so a crash leaves no running work that the save
 
 ### One claim on a checkout
 
-A host takes a file lock on its checkout before it writes. Every git writer needs that claim, so two hosts cannot write one checkout.
+A host takes a file lock on its checkout before it writes. Every git writer needs that claim, so two hosts cannot write one checkout. `scratch new` takes none: it fills a folder it has just made.
 
 If the holder exits or crashes, the system releases the lock and the next host takes it. A host that restarts on a new build marks its claim as restarting, so callers know to try again.
 

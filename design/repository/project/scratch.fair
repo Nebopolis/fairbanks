@@ -1,0 +1,96 @@
+# fair
+use std.sets
+use std.git { git }
+use std.observed { observed }
+use repository.git { Offered, Module, add_submodule, address_of, commit_everything, offered }
+use repository.git { borrows_from, modules, past_head, start_repository }
+
+section a_scratch_space
+
+const space_branch: text = "scratch"
+const codebase_folder: text = "code"
+const ignored_by_a_space: text = "/.fairbanks\n"
+const unasked_question: text = "The question of this scratch space is still to be written."
+rule a_space_is_on_no_default_branch must then space_branch ≠ "main" ∧ space_branch ≠ "master"
+rule the_codebases_lie_apart_from_the_design must then codebase_folder ≠ "design"
+rule a_space_ignores_what_a_host_keeps_in_it must then ignored_by_a_space ≠ ""
+
+pub enum ScratchRefused =
+  | no_name { name: text }
+  | taken { dir: path }
+  | unborn { dir: path }
+  | two_named { name: text }
+  | no_space { dir: path }
+  | unread { file: path }
+  | another_repository { address: text }
+  | no_file { file: text }
+  | no_nodes
+  | no_node { name: text }
+  | not_top_level { name: text }
+  | name_taken { name: text }
+  | unnamed { names: list[text] }
+  | no_import { aliases: list[text] }
+  | untaken { text: text }
+  | rebound { names: list[text] }
+  | unformatted { why: text }
+
+section what_a_new_space_declares
+
+pub enum deliver_kind = design | code
+pub record DeliverLine { kind: deliver_kind, ties_only: bool, codebase: text? }
+pub fn space_lines(codebases: set[text]) → set[DeliverLine] = (
+  { DeliverLine { kind = deliver_kind.design, ties_only = false, codebase = none } }
+  ∪ (
+    each name ∈ codebases
+    · DeliverLine { kind = deliver_kind.code, ties_only = true, codebase = name }
+  )
+)
+  rule each_codebase_has_its_line must then (
+    ∀ names ∈ set[text] · ∀ name ∈ names · ∃ line ∈ space_lines(names) · line.codebase = name
+  )
+  rule the_space_s_own_line_declares_the_design must then (
+    ∀ names ∈ set[text]
+    · ∀ line ∈ space_lines(names) · line.kind = deliver_kind.design ⇒ ¬ line.ties_only
+  )
+pub fn ships_code(line: DeliverLine) → bool = line.kind = deliver_kind.code ∧ ¬ line.ties_only
+  rule no_deliverable_of_a_new_space_ships_anything must then (
+    ∀ names ∈ set[text] · ∀ line ∈ space_lines(names) · ¬ ships_code(line)
+  )
+
+section making_and_listing
+
+pub record NewScratch { into: path, name: text, checkouts: list[path], about: text? }
+fn about_of(about: text?) → text = match about | none → unasked_question | @words → words
+  rule a_question_nobody_gave_is_said_to_be_unwritten must then about_of(none) = unasked_question
+  rule a_question_somebody_gave_is_kept must then ∀ words ∈ text · about_of(words) = words
+pub record MadeScratch { dir: path, codebases: list[Offered] }
+pub enum HostStands = none_runs | running | restarting
+pub record HeldCodebase { name: text, commit: text?, landed: text?, behind: int? }
+pub record ListedScratch {
+  name: text,
+  folder: path,
+  about: text?,
+  codebases: list[HeldCodebase],
+  nodes: int?,
+  host: HostStands,
+  unread: text?
+}
+pub fn host_stands(held: bool, restarts: bool) → HostStands = (
+  match (held, restarts)
+  | (_, true) → HostStands.restarting
+  | (true, false) → HostStands.running
+  | (false, false) → HostStands.none_runs
+)
+  rule a_record_that_says_restarting_is_read_before_the_claim must then (
+    ∀ held ∈ bool · host_stands(held, true) = HostStands.restarting
+  )
+  rule a_claim_held_is_a_host_that_runs_or_restarts must then (
+    host_stands(true, false) = HostStands.running ∧ host_stands(false, false) = HostStands.none_runs
+  )
+pub fn new_scratch(asked: NewScratch) → Result[MadeScratch, ScratchRefused] ∈ Result[
+  MadeScratch,
+  ScratchRefused
+]
+  via observed { of = git }
+pub fn scratch_spaces(root: path) → list[ListedScratch] ∈ list[ListedScratch]
+  via observed { of = git }

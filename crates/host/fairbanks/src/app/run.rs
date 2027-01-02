@@ -17,7 +17,9 @@ use super::design::{self, Compared};
 use super::error::Error;
 use super::trials;
 use super::wiring::{LocalSessionSide, jobs, plugin, serving_jobs};
-use crate::cli::{Cli, Command, DesignArgs, DesignOp, MergeArgs, MergeOp, OutsideArgs, VERSION};
+use crate::cli::{
+    Cli, Command, DesignArgs, DesignOp, MergeArgs, MergeOp, OutsideArgs, ScratchArgs, VERSION,
+};
 
 /// Runs the command the command line names, and gives its exit code.
 pub(crate) fn main() -> ExitCode {
@@ -80,6 +82,7 @@ fn run(command: Command) -> Result<ExitCode, Error> {
     let passed = match command {
         Command::Design(DesignArgs { op }) => run_design(op),
         Command::Lift(args) => super::lift::lift(&args, &mut io::stdout().lock()).map(|()| true),
+        Command::Scratch(ScratchArgs { op }) => super::scratch::run(op, &mut io::stdout().lock()),
         Command::Merge(MergeArgs { op }) => match op {
             MergeOp::Setup { dir } => {
                 let set_up = fair_project::merge_by_row(&dir, &jobs()?.opening()?)?;
