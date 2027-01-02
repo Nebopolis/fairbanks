@@ -12,7 +12,7 @@ use language.base {
   is_name_word,
   of_word_chars
 }
-use std.paths { path, path_text, plain }
+use std.paths { path, path_of, path_text, plain }
 
 section a_session_has_an_id_from_its_runtime_and_a_name_from_its_caller
 
@@ -82,12 +82,12 @@ fn folder_name(name: SessionName) → text = name.word()
     git.takes_branch(result) ∧ ¬ strings.contains(result, "/")
   )
 
-fn one_step(name: text) → path = strings.path_of(name)
+fn one_step(name: text) → path = path_of(name)
   rule is_plain_for_a_branch_with_no_slash must when (
     git.takes_branch(name) ∧ ¬ strings.contains(name, "/")
   ) then plain(result)
     via holds_by {
-      rules = { strings.path_of.is_plain_where_it_is_one_step, git.takes_branch.a_name_it_refuses }
+      rules = { path_of.is_plain_where_it_is_one_step, git.takes_branch.a_name_it_refuses }
     }
 
 fn numbered_id(kind: text, n: NonNeg) → text = strings.hex_numbered(kind, "-", n)

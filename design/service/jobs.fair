@@ -8,7 +8,7 @@ use std.strings
 use hosting.project.checks { CheckCall }
 use repository.checkout { runtime_dir }
 use workers.agent { SessionId }
-use std.paths { join_path, path, path_text, under }
+use std.paths { join_path, path, path_of, path_text, under }
 
 section where_a_job_stands
 
@@ -140,17 +140,14 @@ pub enum SessionFile = reached_hosts | feed_lock
 pub opaque record UserDir { state: path, config: path? = none, orchestrator_env: text? = none }
   pub op link(self, root: path) → path = join_path(
     self.state,
-    strings.path_of("job-" ++ job_hash(root).hash.hex)
+    path_of("job-" ++ job_hash(root).hash.hex)
   )
   pub op session_file(self, digest: text, file: SessionFile) → path
     | @dir, @digest, SessionFile.reached_hosts → join_path(
       dir.state,
-      strings.path_of("person-" ++ digest ++ ".json")
+      path_of("person-" ++ digest ++ ".json")
     )
-    | @dir, @digest, SessionFile.feed_lock → join_path(
-      dir.state,
-      strings.path_of("feed-" ++ digest)
-    )
+    | @dir, @digest, SessionFile.feed_lock → join_path(dir.state, path_of("feed-" ++ digest))
 
 pub fn orchestrator(dir: UserDir, configured: (list[text] where self ≠ [])?, root: path) → list[
   text
