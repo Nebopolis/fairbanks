@@ -242,6 +242,10 @@ pub rule r_a_report_is_of_the_hook_it_was_asked must when SessionSide.report the
   | Result.err { @error } → error is invalid
 )
 
+rule r_a_report_may_refuse_invalid_input may when SessionSide.report then (
+  answer := Result.err { error = AgentError.invalid { why = "hook input did not read" } }
+)
+
 pub enum PluginHook = stop | session_start | resume | session_end
   via wire { case = kebab }
   provides Word
