@@ -9199,7 +9199,7 @@ fn a_limited_host_owes_no_compile_of_a_consumer_it_leaves_out_and_runs_the_proje
         if call.is("fmt") {
             counted.fetch_add(1, Ordering::SeqCst);
         }
-        call.names("crates/consumer")
+        call.runs_in("crates/consumer")
             .then(|| call.failed("error: the consumer does not build\n"))
     });
     let mut options = common::options(backend.index(), false);
@@ -9219,4 +9219,66 @@ fn a_limited_host_owes_no_compile_of_a_consumer_it_leaves_out_and_runs_the_proje
     carry(&repo, &backend, &host);
     assert_eq!(host.status(calls::Status {}).slot.change, None);
     assert!(formatted.load(Ordering::SeqCst) > 0);
+}
+
+#[test]
+fn a_limited_land_keeps_an_output_that_passes_to_a_deliverable_it_leaves_out() {
+    let backend = FakeBackend::new();
+    let shade = "pub enum shade = red | blue\n";
+    let shared = format!("# fair\nvia deliver.code {{ path = \"../crates/shared\" }}\n{shade}");
+    let repo = Repo::init(
+        "limited-passed",
+        "# fair 1.0\n",
+        &[
+            ("design/shared/shared.fair", &shared),
+            (
+                "crates/shared/Cargo.toml",
+                "[package]\nname = \"shared\"\nversion = \"0.1.0\"\n\n[workspace]\n",
+            ),
+            (
+                "design/other/other.fair",
+                "# fair\nvia deliver.code { path = \"../crates/other\" }\n",
+            ),
+            (
+                "crates/other/Cargo.toml",
+                "[package]\nname = \"other\"\nversion = \"0.1.0\"\n\n[workspace]\n",
+            ),
+        ],
+    );
+    let host = repo.start(&backend);
+    let code = "pub enum Shade {\n    Red,\n    Blue,\n}\n";
+    let (_, carried) = drive_crate(
+        &host,
+        &repo,
+        &backend,
+        "crates/shared",
+        code,
+        "shade\tsrc/lib.rs\tShade\tcarries\n",
+    );
+    carried.unwrap();
+    carry(&repo, &backend, &host);
+    host.finish(common::MERGE).unwrap();
+    drop(host);
+
+    let host = common::background_on(
+        &repo.0,
+        &backend,
+        common::options(backend.index(), false),
+        &["other"],
+    );
+    let host = TestHost::new(host.unwrap(), &repo.0);
+    // The crate passes to a new declaration, which the host leaves out.
+    repo.write("design/shared/shared.fair", &format!("# fair\n{shade}"));
+    repo.write(
+        "design/taken/taken.fair",
+        "# fair\nvia deliver.code { path = \"../crates/shared\" }\n",
+    );
+    repo.git(&["add", "."]);
+    repo.git(&["commit", "--quiet", "-m", "Move the declaration"]);
+    host.poke();
+    carry(&repo, &backend, &host);
+    assert!(
+        repo.git(&["show", "HEAD:crates/shared/src/lib.rs"])
+            .contains("Shade")
+    );
 }
