@@ -9206,19 +9206,17 @@ fn a_limited_host_owes_no_compile_of_a_consumer_it_leaves_out_and_runs_the_proje
     options.check_runner = runner;
     let host = common::background_on(&repo.0, &backend, options, &["shared"]);
     let host = TestHost::new(host.unwrap(), &repo.0);
-    host.run(
-        &["module_map".to_owned()],
-        &["crates/shared".to_owned()],
-        None,
-    )
-    .unwrap();
-    let text = |path: &str| {
-        (path == "crates/shared/src/lib.rs")
-            .then(|| "pub enum Shade {\n    Red,\n    Blue,\n}\n".to_owned())
-    };
-    carry_with(&repo, &backend, &host, &text);
-    host.poke();
-    carry_with(&repo, &backend, &host, &text);
+    let code = "pub enum Shade {\n    Red,\n    Blue,\n}\n";
+    let (_, carried) = drive_crate(
+        &host,
+        &repo,
+        &backend,
+        "crates/shared",
+        code,
+        "shade\tsrc/lib.rs\tShade\tcarries\n",
+    );
+    carried.unwrap();
+    carry(&repo, &backend, &host);
     assert_eq!(host.status(calls::Status {}).slot.change, None);
     assert!(formatted.load(Ordering::SeqCst) > 0);
 }

@@ -11479,7 +11479,7 @@ fn a_limited_land_keeps_an_output_that_passes_to_a_deliverable_it_leaves_out() {
             }
             NextStep::Task { workspace, .. } => {
                 fair_os::Disk::make_dir(&workspace.join("docs")).unwrap();
-                common::write(workspace.join("docs/jottings.md"), &page("moved\n"));
+                common::write(workspace.join("docs/jottings.md"), "# Notes\n\nmoved\n");
                 submit(&host);
             }
         }
