@@ -11334,7 +11334,7 @@ fn a_start_on_a_line_with_no_row_yet_says_to_format_the_design() {
     repo.write("design/notes/pub.fair", &notes("notes"));
     let line =
         "# fair\nvia deliver.design { path = \"..\", about = \"Notes that somebody keeps.\" }\n";
-    common::write(&repo.path().join("design/asked.fair"), line);
+    common::write(repo.path().join("design/asked.fair"), line);
     repo.git(&["add", "--all"]);
     repo.git(&["commit", "--quiet", "-m", "Have the design questioned"]);
     let started = common::in_session_on(repo.path(), given(), &["design"]);
