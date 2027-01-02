@@ -186,7 +186,7 @@ def taken_twice(text, owner):
         hands = {}
         for name, parts_ in says.items():
             for part in parts_:
-                m = re.match(rf"((?:\w+\.)*{field}\.\w+)' (?:=|⇔) (.+)$", part)
+                m = re.match(rf"((?:\w+\.)*{field}\.\w+)' (?:=|:=|⇔) (.+)$", part)
                 # What is taken in comes from outside the part's own record. A plain value or a count of its own does not.
                 if m and re.search(rf"(?:\w+\.)+\w+", re.sub(rf"(?:\w+\.)*{field}\.\w+", "", m[2])): hands.setdefault(part, set()).update(events.get(name, set()))
         for part, on in hands.items():
@@ -226,7 +226,7 @@ def let_go_twice(text, owner, says, events):
         for known in sorted(rests):
             on = set()
             for name, parts_ in says.items():
-                if any(re.fullmatch(rf"¬ (?:\w+\.)*{field}\.{known}'", part) for part in parts_): on |= events.get(name, set())
+                if any(re.fullmatch(rf"(?:¬ (?:\w+\.)*{field}\.{known}'|(?:\w+\.)*{field}\.{known}' := false)", part) for part in parts_): on |= events.get(name, set())
             if len(on) > 1: bad.append(f"`{who}` stops waiting (`¬ {field}.{known}'`) on {' and on '.join(f'`{e}`' for e in sorted(on))}. It stops when it takes the thing in, which is one event. On the others the thing may still be on its way: leave `{known}` as it was there, and ask what breaks")
     return bad
 

@@ -108,9 +108,9 @@ component desk
     via rests { at = { kept } }
     rule r1 must then d.shelf = kept ∧ d.shelf' = free ⇒ d.reader.x1
   effect f1 writes d.reader.x1
-    rule q1 must then d.reader.x1'
+    rule q1 must then d.reader.x1' := true
   effect f2 writes d.nights
-    rule q2 must then d.nights' = d.nights + 1
+    rule q2 must then d.nights' := d.nights + 1
 flow clock → desk { event.night }
 flow reader → desk { event.letter, event.pickup }
 ```
@@ -217,7 +217,7 @@ Write new files. Take the old ones as a list of facts, and go through that list 
 
 1. **Write the story first**, before you read the folder again: who takes part, what each knows, what is promised, what is taken on trust. It is one small machine with types of its own, and it imports nothing of the folder. What an operation does to one thing is a function there that the folder uses too, so the two cannot drift apart. Where an operation is a step of a machine, state both by one function: what it answered, and what the thing says before and after. `via step_of` alone holds the operation's answer to nothing.
 2. **Go down one layer at a time.** `fairbanks design walk design FOLDER` prints the layers. Give each operation one function that decides for one thing, with a body wherever the answer can be worked out. A function with no body promises all that somebody could get wrong. These make a text short and keep it exact:
-   - An operation says what it leaves: `self.rows' = laid(self.rows, new, keys)`. A second function that tests whether a result is right says everything twice.
+   - An operation says what it leaves: `self.rows' := laid(self.rows, new, keys)`. A second function that tests whether a result is right says everything twice.
    - Two operations that decide the same thing call one function for it.
    - A reader is the inverse of the writer: `self = row ⇔ says(cells, row)`. Say how a thing is written once.
    - A law over a whole list is stated of the step that takes one element, under the function that takes them all.
@@ -310,12 +310,12 @@ fn owed(n: notice) → int
   | bill { @owed } → owed
 fn may_renew(l: loan) → bool = l.state = lent ∧ l.renewed < 2 ∧ l.days_late ≤ 0
 rule a_late_loan_is_not_renewed must then ∀ l ∈ loan · l.days_late > 0 ⇒ ¬ may_renew(l)
-rule lost_counts_as_out may then ∃ s ∈ copy_state · s ∈ copy_state.out ∧ s ≠ lent
+rule lost_counts_as_out should then ∃ s ∈ copy_state · s ∈ copy_state.out ∧ s ≠ lent
 ```
 
 - A function with several parameters takes one pattern per parameter in each case: `| adult, _ → ...`. Cases read top to bottom and must cover every value.
 - Under a function, a rule reads its parameters and `result`.
-- Grades: a broken `must` is an error, a broken `should` is a warning, a broken `may` gives nothing.
+- Grades: a broken `must` is an error, a broken `should` is a warning, and `may` states one of several outcomes of a call with `:=` or `:∈` under an effect, a writing definition, or an op.
 - `then` is always an expression.
 - A rule that speaks directly of a function with no body is part of what that function is, so nothing proves it. Every other rule is a claim, which the check proves.
 - `pub` exports a node to other folders.
@@ -445,7 +445,7 @@ component meter
     expired on coin → paid do take_coin
     rule a_paid_bay_has_a_coin must then state = paid ⇒ taken > 0
   effect take_coin writes own.taken
-    rule r_one_more must then own.taken' = own.taken + 1
+    rule r_one_more must then own.taken' := own.taken + 1
 flow driver → meter { bay_event.coin, bay_event.timeout, bay_event.leave }
 ```
 
@@ -586,7 +586,7 @@ The manual shows some forms this checker refuses: prose (`intent`, `why`, `clari
 
 | Section | Open it for |
 |---|---|
-| 1. Principles | never for ordinary work |
+| 1. What the core has | never for ordinary work |
 | 2. Projects, folders, files and lines | layout or header questions not covered above |
 | 3. Identity | id rows, renames, merges |
 | 4. Folder interfaces | exports, `pub opaque`, other projects under `extra.` |

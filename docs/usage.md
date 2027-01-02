@@ -137,7 +137,6 @@ compared queue.capacity with its code
 | `poke DIR [SCOPE]` | Makes each small change of the design in turn, and lists those that no rule or type notices. |
 | `poke DIR --changed` | Does so only where an edit of the design can have left a change unnoticed, and leaves out what went unnoticed before the edit. It compares with the design where your branch forked, or in the folder you name with `--base`. |
 | `obligations DIR` | Prints each statement the design makes, with its id, kind and input condition. |
-| `view DIR VIEW OUTPUT` | Prints each line of a command's output that departs from the layout in the design. `OUTPUT` is a file, or `-` for standard input. |
 | `blind DIR OUT` | Writes a copy with opaque names and no comments into an empty folder, to test whether the design explains itself. |
 
 `obligations` and `surface` can show one code deliverable. Their `--help` has the options.
@@ -159,7 +158,6 @@ compared queue.capacity with its code
 | `open DIR` | Lists every open value, debt and question, the most reached first. |
 | `untyped DIR` | Counts the expressions that have no type. |
 | `shape DIR` | Counts how connected the design is and how much of it is prose. |
-| `costs DIR` | Lists the functions that have a cost budget, the costliest first. |
 | `explain DIR RULE` | Shows why a rule fails or stays undecided. |
 | `profile DIR [FILTER]` | Shows where the prover spends its work. `--undecided` keeps the goals it could not decide. |
 | `diff DIR AFTER` | Lists what differs in the design in another folder. |
