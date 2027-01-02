@@ -500,11 +500,15 @@ pub struct HandInRefused {
 pub struct Jobs {}
 
 /// Start or join a job's host in this session, which the plugin's server answers.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, FieldsSchema)]
+#[derive(Clone, Debug, Serialize, Deserialize, FieldsSchema)]
 pub struct Start {
     /// How the host runs its tasks. Omit to use a configured orchestrator, or background when none is configured.
     #[serde(default)]
     pub mode: Option<HostMode>,
+    /// The deliverables the host works on, each word a kind (`code`, `workspace`, `page`, `design`, `verify`), the design folder whose `via` line declares one (`hosting/layers/code`) or the path of its named value (`docs.oncall_page`). Omit to work on all, or on those the job already has.
+    #[serde(default)]
+    #[schemars(with = "Option<Vec<String>>")]
+    pub deliverables: Option<crate::Active>,
 }
 
 /// The roles of a session that drives or supervises a job.

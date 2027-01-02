@@ -15,7 +15,7 @@ use fair_project::{Folder, Opening, Repository};
 use fair_protocol::calls::HostCall as _;
 use fair_protocol::views::CheckReply;
 use fair_protocol::{
-    CallRefused, Halted, HostLock, HostMode, Hosts, OnDisk, Service, StartedHost, calls,
+    CallRefused, Halted, HostLock, HostMode, Hosts, OnDisk, Service, StartAsk, StartedHost, calls,
 };
 use fair_run::{CheckCall, CheckId, CheckOn, CheckResult, Checks, DesignCheck, Hear};
 
@@ -391,7 +391,7 @@ fn check_below(
     result.ok_or_else(refused).map(Some)
 }
 
-/// A host starts in the mode asked, or the one its job ran in, on the runtime `Jobs::launcher` gives for that mode.
+/// A host starts as asked, or as its job ran, on the runtime `Jobs::launcher` gives for that mode.
 impl Hosts for Jobs {
     fn check_below(
         &self,
@@ -415,12 +415,12 @@ impl Hosts for Jobs {
     fn start(
         &self,
         lock: HostLock,
-        mode: Option<HostMode>,
+        ask: StartAsk,
         paused: bool,
     ) -> Result<StartedHost, fair_protocol::Error> {
         let claim = lock.claim();
         let options = Options::production(paused);
-        let (host, mode) = Host::started(Arc::clone(&claim), self, options, mode)?;
+        let (host, mode, deliverables) = Host::started(Arc::clone(&claim), self, options, ask)?;
         let socket = lock.serve(Arc::clone(&host) as Arc<dyn Service>);
         let after = host
             .events(calls::Events { since: None })
@@ -430,6 +430,7 @@ impl Hosts for Jobs {
         Ok(StartedHost {
             service: host,
             mode,
+            deliverables,
             socket,
             after,
         })

@@ -227,6 +227,55 @@ impl Engine {
         }
     }
 
+    /// The engine for a host that works on the deliverables `active` names, all where none.
+    #[must_use]
+    pub fn with_active(self, active: Option<&crate::Active>) -> Engine {
+        Engine {
+            layers: self.layers.with_active(active),
+            ..self
+        }
+    }
+
+    /// The deliverables it works on, all where none.
+    #[must_use]
+    pub fn active(&self) -> Option<&crate::Active> {
+        self.layers.in_use().active()
+    }
+
+    /// The engine of a host that leaves nothing out, which answers what holds of the whole design.
+    #[must_use]
+    pub(crate) fn whole(&self) -> Engine {
+        self.clone().with_active(None)
+    }
+
+    /// The works of the whole engine over `tree`, on a limited host; none on a full one, whose own works are whole.
+    ///
+    /// # Errors
+    /// A layer, the design or the tree does not read.
+    pub(crate) fn whole_works(
+        &self,
+        tree: &Snapshot<'_>,
+        found: &Found,
+    ) -> Result<Option<Works>, CarryError> {
+        if self.active().is_none() {
+            return Ok(None);
+        }
+        let whole = self.whole();
+        Ok(Some(Engine::works(&whole.read(tree.at()?, found))?))
+    }
+
+    /// Whether every word of `active` is a kind, which no design has to be read for.
+    #[must_use]
+    pub fn kinds_alone(&self, active: &crate::Active) -> bool {
+        active.kinds_alone(self.layers.in_use().language())
+    }
+
+    /// The first word of `active` that names no kind and no deliverable of `design`.
+    #[must_use]
+    pub fn unnamed(&self, active: &crate::Active, design: &Design) -> Option<crate::Unnamed> {
+        active.unnamed(self.layers.in_use().language(), design)
+    }
+
     /// The layers in use.
     pub(crate) fn layers(&self) -> &Layers {
         &self.layers
@@ -249,10 +298,11 @@ impl Engine {
         self.layers.in_use().read_found(at, found)
     }
 
-    /// The findings of the design check `run` makes that the deliverables of `design` show, with the layers that show them: none at all, without calling `run`, where no deliverable holds a check code; `None` where the check gave no verdict, which leaves a snapshot as it was.
-    pub(crate) fn found_of(
+    /// The findings that the deliverables of `design` show, of the design check `run` makes, or on a limited host of a whole one over `at`, with the layers that show them: none at all, without calling either, where no deliverable holds a check code; `None` where the check gave no verdict, which leaves a snapshot as it was.
+    pub(crate) fn found_of<'p>(
         &self,
         design: &Design,
+        at: impl FnOnce() -> Option<ProjectAt<'p>>,
         run: impl FnOnce() -> Option<DesignRun>,
     ) -> Option<Seen> {
         let layers = self.layers.in_use().layers_showing(design);
@@ -262,7 +312,11 @@ impl Engine {
                 layers,
             });
         }
-        let run = run()?;
+        // A page shows what the whole design's check finds, which `run` of a limited host is not.
+        let run = match self.active() {
+            None => run()?,
+            Some(_) => self.whole().design_check().check(at()?).ok()?,
+        };
         let found = Found::of(design, run.findings().ok()?);
         Some(Seen { found, layers })
     }
@@ -276,7 +330,7 @@ impl Engine {
         let at = folder.at()?;
         let found = if Found::asked_of(at.design(), parts) {
             // A check with no verdict leaves the page without findings.
-            let run = self.design_check().check(folder.at()?).ok();
+            let run = self.whole().design_check().check(folder.at()?).ok();
             let findings = run.as_ref().and_then(|run| run.findings().ok());
             findings.map(|findings| Found::of(at.design(), findings))
         } else {
@@ -444,6 +498,12 @@ impl Engine {
         open: &Rows,
         found: &Found,
     ) -> Result<Rows, CarryError> {
+        // What a limited host leaves out keeps its rows, so its recheck closes only what a full host would.
+        if self.active().is_some() {
+            let whole = self.whole();
+            let design = whole.design_check().check(repository.at(commit)?.at()?)?;
+            return whole.recheck(repository, (commit, &design), open, found);
+        }
         let Ok(findings) = design.findings() else {
             return Ok(open.clone());
         };
@@ -469,6 +529,13 @@ impl Engine {
             .collect();
         let kinds = self.row_kinds();
         for row in open.iter() {
+            if kinds.kind_of(row) == Some(&fair_propagate::kinds::LEFT_OUT_EDIT)
+                && let Some(path) = row.at().path()
+                && let Some(carried) = record.outputs().get(path)
+                && snapshot.blob(path)?.as_ref() != Some(carried.blob())
+            {
+                rows.push(row.clone());
+            }
             let dropped = kinds.kind_of(row) == Some(&fair_propagate::kinds::CASCADE_DROPPED);
             if dropped && row.at().path().is_some_and(|path| stale.contains(path)) {
                 rows.push(row.clone());
@@ -633,6 +700,13 @@ impl Engine {
         let Some(mut at) = changed.into_iter().next() else {
             return Ok(head.clone());
         };
+        // Outputs a limited host saw edited and left out, whose edits the job reads though no later commit shows them.
+        let left_out: BTreeSet<RepoPath> = (Rows::at(&repository.at(head)?)?.rows.iter())
+            .filter(|row| {
+                self.row_kinds().kind_of(row) == Some(&fair_propagate::kinds::LEFT_OUT_EDIT)
+            })
+            .filter_map(|row| row.at().path().cloned())
+            .collect();
         let mut last: Option<ViewCommit> = None;
         loop {
             let read = repository.read_of(&at)?;
@@ -652,7 +726,9 @@ impl Engine {
             let mut lags = false;
             for (path, carried) in record.outputs() {
                 let blob = tree.blob(path)?;
-                if blob.as_ref() != Some(carried.blob()) && blob != parent_tree.blob(path)? {
+                if blob.as_ref() != Some(carried.blob())
+                    && (left_out.contains(path) || blob != parent_tree.blob(path)?)
+                {
                     lags = true;
                     break;
                 }

@@ -1,7 +1,7 @@
 # fair
 via deliver.code { path = "../crates/carrying/fair-layer", adopted = true, lang = rust }
 use std.sets
-use language { Design, KindName, LayerName }
+use language { Deliverable, Design, KindName, LayerName }
 use language.base { CitedText, DeclaredCode, InDeliverable, Name, NamedPath, NodeKey, NonNeg }
 use language.base { Outlined, PartKey, RepoDir, RepoPath, StatedFinding, Tier }
 use language.ties { Tie, TieRole }
@@ -168,7 +168,7 @@ pub interface Derives
   op name() → Label
   op file() → InDeliverable
   op `reads`() → list[InDeliverable]
-  op derive(at: ProjectAt) → Result[map[RepoDir, text], LayerError]
+  op derive(at: ProjectAt, limited_to: set[NodeKey]?) → Result[map[RepoDir, text], LayerError]
 
 pub record TargetKind {
   decl: KindName,
@@ -185,11 +185,20 @@ pub interface Target
 
 section kinds_in_use
 
+pub record Active { words: set[text] } where words ≠ {}
+  pub op holds(self, d: Deliverable) → bool = d.kind ∈ self.words ∨ d.own_name ∈ self.words
+    rule a_kind_named_holds_its_deliverables must when d.kind ∈ self.words then result
+    rule a_deliverable_named_is_held must when d.own_name ∈ self.words then result
+    rule what_no_word_names_is_left_out must when (
+      d.kind ∉ self.words ∧ d.own_name ∉ self.words
+    ) then ¬ result
+
 record InUse {
   kinds: list[KindInUse],
   derived: list[Derives],
   row_kinds: list[RowKind],
-  check_env: list[(text, text)] = []
+  check_env: list[(text, text)] = [],
+  active: Active? = none
 }
   op as_declared(
     declared: list[TargetKind],
@@ -236,10 +245,32 @@ record InUse {
     · self.derived ≠ [] ∧ touches_derived(changed.steps, watched_files(self.derived))
   )
   op with_check_env(self, env: list[(text, text)]) → InUse = InUse { ...self, check_env = env }
+  op with_active(self, active: Active?) → InUse = InUse { ...self, active }
+  op works_on(self, d: Deliverable) → bool = match self.active | none → true | @a → a.holds(d)
+  op limited_to(self, design: Design) → set[NodeKey]? = (
+    match self.active
+    | none → none
+    | _ → (each d ∈ sets.set_of(design.deliverables) where self.works_on(d) · d.key)
+  )
   op read(self, at: ProjectAt, found: Found) → Revision = Revision { in_use = self, at, found }
 
 record Revision { in_use: InUse, at: ProjectAt, found: Found }
-  op stages(self) → list[Stage] = stages_of(self.in_use.layers(), design_of(self.at).deliverables)
+  op stages(self) → list[Stage] = stages_of(
+    self.in_use.layers(),
+    each d ∈ design_of(self.at).deliverables where self.in_use.works_on(d) · d
+  )
+    rule no_stage_of_a_deliverable_left_out must then (
+      ∀ stage ∈ result
+      · ∃ d ∈ design_of(self.at).deliverables · d.key = stage.deliverable ∧ self.in_use.works_on(d)
+    )
+    rule a_host_with_no_choice_has_every_stage must then (
+      self.in_use.active = none
+      ⇒ result = stages_of(self.in_use.layers(), design_of(self.at).deliverables)
+    )
+  op works_on(self, key: NodeKey) → bool = (
+    ∃ d ∈ design_of(self.at).deliverables · d.key = key ∧ self.in_use.works_on(d)
+  )
+  op runs_project_checks(self) → bool = ∃ stage ∈ self.stages() · stage.layer.facts().runs_checks
   op of_layer(self, layer: LayerInUse) → list[Stage] = (
     each stage ∈ self.stages() where stage.layer.name() = layer.name() · stage
   )
@@ -264,8 +295,19 @@ record Revision { in_use: InUse, at: ProjectAt, found: Found }
     each layer ∈ self.in_use.layers() · layer.layer.check_design(design_of(self.at))
   )
   op derived_files(self) → Result[Writes, (Label, LayerError)] = (
-    match first(flatten(each one ∈ self.in_use.derived · underived(one, self.at)))
-    | none → Result.ok { value = derived_writes(self.in_use.derived, self.at) }
+    match first(
+      flatten(
+        each one ∈ self.in_use.derived
+        · underived(one, self.at, self.in_use.limited_to(design_of(self.at)))
+      )
+    )
+    | none → Result.ok {
+      value = derived_writes(
+        self.in_use.derived,
+        self.at,
+        self.in_use.limited_to(design_of(self.at))
+      )
+    }
     | @error → Result.err { error }
   )
   op derive(self, held: map[RepoPath, text]) → Result[Writes, (Label, LayerError)]

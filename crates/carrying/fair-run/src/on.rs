@@ -44,6 +44,23 @@ pub struct WorkerCheckContext {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CheckOn(Arc<CheckOnData>);
 
+/// The declared checks a settle of a limited host runs.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct Settles {
+    /// The deliverables whose checks it runs.
+    keys: BTreeSet<NodeKey>,
+    /// Whether it runs the checks no deliverable owns or is aimed at, which are the project's.
+    project: bool,
+}
+
+impl Settles {
+    /// Whether it runs `check`.
+    fn runs(&self, check: &Declared) -> bool {
+        let projects = check.of.is_none() && check.targets.is_empty();
+        (self.project && projects) || self.keys.iter().any(|key| check.belongs(*key))
+    }
+}
+
 /// The shared data of [`CheckOn`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct CheckOnData {
@@ -74,6 +91,9 @@ struct CheckOnData {
     /// The tree its work started from, whose failing findings the design check of this one does not fail on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     since: Option<TreeId>,
+    /// The checks a settle of it runs, every declared check where none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    settles: Option<Settles>,
 }
 
 impl Serialize for CheckOn {
@@ -791,6 +811,7 @@ impl CheckOn {
             included: Included::of(&checkout, &checkout, &ephemeral)?.digest,
             ephemeral,
             since: None,
+            settles: None,
             dir: checkout.dir().to_path_buf(),
             own,
         })))
@@ -826,6 +847,7 @@ impl CheckOn {
             consumers,
             ephemeral,
             since: self.0.since.clone(),
+            settles: self.0.settles.clone(),
         })))
     }
 
@@ -905,19 +927,30 @@ impl CheckOn {
             included: Included::of(&worktree, &repository.checkout(), &ephemeral)?.digest,
             ephemeral,
             since: None,
+            settles: None,
             dir: worktree.dir().to_path_buf(),
             own: false,
         })))
     }
 
-    /// The design check, then each check the tree declares; the design check alone when the tree's design does not read, whose run then says why.
+    /// This tree for a settle that runs the declared checks of the deliverables `keys` alone, and the project's own where `project`.
+    #[must_use]
+    pub fn settling(&self, keys: BTreeSet<NodeKey>, project: bool) -> CheckOn {
+        CheckOn(Arc::new(CheckOnData {
+            settles: Some(Settles { keys, project }),
+            ..(*self.0).clone()
+        }))
+    }
+
+    /// The design check, then each check the tree declares, of the deliverables it settles where it names some; the design check alone when the tree's design does not read, whose run then says why.
     #[must_use]
     pub fn checks(&self) -> Vec<CheckAsk> {
         let declared = match &self.0.declared {
             DeclaredChecks::Declared(declared) => declared.as_slice(),
             DeclaredChecks::Unread => &[],
         };
-        let declared = (declared.iter()).map(|check| {
+        let settled = |check: &&Declared| (self.0.settles.as_ref()).is_none_or(|by| by.runs(check));
+        let declared = (declared.iter()).filter(settled).map(|check| {
             self.asking(Asked::Declared {
                 declared: check.clone(),
                 target: CheckTarget::default(),
@@ -959,7 +992,7 @@ impl CheckOn {
             DeclaredChecks::Unread => &[],
         };
         (declared.iter())
-            .filter(|check| check.of == Some(deliverable) || check.targets.contains(&deliverable))
+            .filter(|check| check.belongs(deliverable))
             .map(|check| {
                 self.asking(Asked::Declared {
                     declared: check.clone(),
@@ -1670,6 +1703,11 @@ pub fn declared_checks_for(
 }
 
 impl Declared {
+    /// Whether it is a check of `deliverable`: declared inside its scope, or aimed at what it ships.
+    fn belongs(&self, deliverable: NodeKey) -> bool {
+        self.of == Some(deliverable) || self.targets.contains(&deliverable)
+    }
+
     /// Builds a resolved check entry, mapping root-level checks (`of == None`) onto every deliverable whose shipped path falls under a path argument of the check.
     fn of(check: &DeclaredCheck, deliverables: &fair_lang::Deliverables) -> Declared {
         let mut targets = Vec::new();
@@ -2056,6 +2094,19 @@ path = "../../foundation/fair-os"
             resolve_dep_dir("crates/code/fair-ties", "../../../../outside"),
             None
         );
+    }
+
+    #[test]
+    fn a_settle_of_some_deliverables_runs_their_declared_checks_alone() {
+        let (_scratch, on, ties, _) = worker_check_fixture();
+        let settled = on.settling(BTreeSet::from([ties]), false);
+        let mut expected = vec![settled.design_check()];
+        expected.extend(settled.checks_of(ties));
+        let ids = |asks: Vec<CheckAsk>| asks.iter().map(CheckAsk::check).collect::<Vec<_>>();
+        assert_eq!(ids(settled.checks()), ids(expected.clone()));
+        assert!(on.checks().len() > expected.len());
+        let projects = on.settling(BTreeSet::from([ties]), true);
+        assert!(projects.checks().len() > expected.len());
     }
 
     fn worker_check_fixture() -> (Scratch, CheckOn, NodeKey, NodeKey) {

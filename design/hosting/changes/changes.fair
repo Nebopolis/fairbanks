@@ -6,13 +6,20 @@ use language.base { CheckEnd, Failure, Fails, ModelName, NonNeg, PartVersion, Re
 use language.base { Speaker, check_of_tree }
 use hosting.project.checks { WorkerCheckContext }
 use repository.project { ReadCommit, ViewCommit }
-use hosting.layers { DesignWork, Direction }
+use hosting.layers { Active, DesignWork, Direction }
 
 section engine
 
 enum IndexSource = indexers | `given`
 
-record Engine { layers: list[text], index: IndexSource } where sets.distinct(layers)
+record Engine {
+  layers: list[text],
+  index: IndexSource,
+  active: Active? = none
+} where sets.distinct(layers)
+  op with_active(self, active: Active?) → Engine = Engine { ...self, active }
+  op whole(self) → Engine = self.with_active(none)
+    rule the_whole_engine_leaves_nothing_out must then result.active = none
 
 record CarryError { inner: Carried }
   provides Fails

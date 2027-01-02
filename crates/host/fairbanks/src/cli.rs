@@ -205,6 +205,9 @@ pub(crate) enum Command {
         /// Start the host paused until resumed.
         #[arg(long)]
         paused: bool,
+        /// Deliverables to work on, comma-separated: kinds (code, workspace, page, design, verify), design folders whose `via` line declares one, or paths of named values. Default: all, or those the job already has.
+        #[arg(long, value_name = "WORD", value_delimiter = ',', num_args = 1..)]
+        deliverables: Vec<String>,
     },
     /// Print the version.
     Version,

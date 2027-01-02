@@ -1,6 +1,7 @@
 # fair
 use std.sets
 use std.strings
+use hosting.layers { Active }
 use hosting.changes { FindingNumber, HandBack }
 use language.base { NonNeg, Speaker }
 use service { Call, HostMode, HostedModes, Home, Returns, Role, SeatAnswer, hand_back_of }
@@ -113,12 +114,12 @@ enum ServerTold =
   | unknown_job
   | no_jobs
   | no_checkout
-  | already_started
-  | started { mode: HostMode }
-  | orchestrated
+  | already_started { other_deliverables: bool, deliverables: Active? }
+  | started { mode: HostMode, deliverables: Active? }
+  | orchestrated { other_deliverables: bool, deliverables: Active? }
   | orchestrator_ran
   | orchestrator_unanswered
-  | joined { warns: bool }
+  | joined { warns: bool, other_deliverables: bool, deliverables: Active? }
   | start_busy
   | finished
   | finish_restarting

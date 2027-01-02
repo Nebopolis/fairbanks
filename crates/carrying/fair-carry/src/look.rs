@@ -508,7 +508,7 @@ fn run(
                 )?))),
             }
         }
-        ReadAsk::Reader => read.reader(repository)?,
+        ReadAsk::Reader => read.reader(engine, repository)?,
         ReadAsk::Reading => Out::Reading(read.check_reading(repository)?.map(Box::new)),
         ReadAsk::Follow => {
             let _ = (read.tip(), read.slot());
@@ -587,8 +587,9 @@ impl StateRead<'_> {
             };
             gaps = (run.as_ref())
                 .and_then(|run| run.findings().ok().map(|found| Gaps::of(found, heard)));
-            found = match repository.at(at)?.at() {
-                Ok(project) => engine.found_of(project.design(), || run),
+            let tree = repository.at(at)?;
+            found = match tree.at() {
+                Ok(project) => engine.found_of(project.design(), || tree.at().ok(), || run),
                 Err(_) => None,
             };
             if !failed.is_empty() {
@@ -642,8 +643,8 @@ impl StateRead<'_> {
     }
 
     /// The reader's read: the host's own readings of a span no reader needs to read, else the start of the reader that reads it.
-    fn reader(&self, repository: &Repository) -> Result<Out, CarryError> {
-        Ok(match self.host_readings(repository)? {
+    fn reader(&self, engine: &Engine, repository: &Repository) -> Result<Out, CarryError> {
+        Ok(match self.host_readings(engine, repository)? {
             Some(readings) => Out::HostRead(readings),
             None => Out::Reader(Box::new(self.reader_start(repository)?)),
         })
@@ -713,14 +714,16 @@ impl StateRead<'_> {
         } else {
             (None, Vec::new())
         };
-        let on = CheckOn::commit(repository, tip)?;
+        let mut on = CheckOn::commit(repository, tip)?;
         let runs = match tree.at() {
-            Ok(at) => engine
-                .layers()
-                .in_use()
-                .read(at)
-                .runs()
-                .map_err(|(layer, e)| CarryError(Carried::Layer(layer, e)))?,
+            Ok(at) => {
+                let in_use = engine.layers().in_use();
+                if let Some(keys) = in_use.limited_to(at.design()) {
+                    on = on.settling(keys, in_use.runs_project_checks(at.design()));
+                }
+                (in_use.read(at).runs())
+                    .map_err(|(layer, e)| CarryError(Carried::Layer(layer, e)))?
+            }
             Err(error) if fair_base::Fails::failure(&error).of_the_files() => Vec::new(),
             Err(error) => return Err(error.into()),
         };

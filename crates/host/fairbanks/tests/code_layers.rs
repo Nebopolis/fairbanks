@@ -3289,7 +3289,7 @@ fn serving_a_folder_that_is_no_checkout_is_refused_and_writes_nothing_in_it() {
 
     assert!(
         fair_protocol::OnDisk
-            .serve(&root, &jobs, None, false)
+            .serve(&root, &jobs, fair_protocol::StartAsk::default(), false)
             .is_err()
     );
     assert_eq!(Disk::list(folder.path()).unwrap().unwrap().len(), 0);
@@ -9165,4 +9165,179 @@ fn an_answer_stays_in_the_brief_as_another_task_of_its_tile_is_accepted() {
 
     let after = common::heard(&host.brief(&caller, calls::Brief {}).unwrap());
     assert!(after.contains("Use the first name."), "{after}");
+}
+
+#[test]
+fn a_limited_host_owes_no_compile_of_a_consumer_it_leaves_out_and_runs_the_projects_checks() {
+    let backend = FakeBackend::new();
+    let repo = Repo::init(
+        "limited-consumer",
+        "# fair 1.0\ndeliver.check layout { program = \"cargo\", args = [\"fmt\", \"--all\"] }\n",
+        &[
+            (
+                "design/shared/shared.fair",
+                "# fair\nvia deliver.code { path = \"../crates/shared\" }\npub enum shade = red | blue\n",
+            ),
+            (
+                "crates/shared/Cargo.toml",
+                "[package]\nname = \"shared\"\nversion = \"0.1.0\"\n\n[workspace]\n",
+            ),
+            (
+                "design/consumer/consumer.fair",
+                "# fair\nvia deliver.code { path = \"../crates/consumer\" }\nrecord swatch { name: text }\n",
+            ),
+            (
+                "crates/consumer/Cargo.toml",
+                "[package]\nname = \"consumer\"\nversion = \"0.1.0\"\n\n[dependencies]\nshared = { path = \"../shared\" }\n\n[workspace]\n",
+            ),
+            ("crates/consumer/src/lib.rs", "pub fn old() {}\n"),
+        ],
+    );
+    let formatted = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&formatted);
+    let runner = CannedCargo::ending(move |call| {
+        if call.is("fmt") {
+            counted.fetch_add(1, Ordering::SeqCst);
+        }
+        call.runs_in("crates/consumer")
+            .then(|| call.failed("error: the consumer does not build\n"))
+    });
+    let mut options = common::options(backend.index(), false);
+    options.check_runner = runner;
+    let host = common::background_on(&repo.0, &backend, options, &["shared"]);
+    let host = TestHost::new(host.unwrap(), &repo.0);
+    let code = "pub enum Shade {\n    Red,\n    Blue,\n}\n";
+    let (_, carried) = drive_crate(
+        &host,
+        &repo,
+        &backend,
+        "crates/shared",
+        code,
+        "shade\tsrc/lib.rs\tShade\tcarries\n",
+    );
+    carried.unwrap();
+    carry(&repo, &backend, &host);
+    assert_eq!(host.status(calls::Status {}).slot.change, None);
+    assert!(formatted.load(Ordering::SeqCst) > 0);
+}
+
+#[test]
+fn a_limited_land_keeps_an_output_that_passes_to_a_deliverable_it_leaves_out() {
+    let backend = FakeBackend::new();
+    let shade = "pub enum shade = red | blue\n";
+    let shared = format!("# fair\nvia deliver.code {{ path = \"../crates/shared\" }}\n{shade}");
+    let repo = Repo::init(
+        "limited-passed",
+        "# fair 1.0\n",
+        &[
+            ("design/shared/shared.fair", &shared),
+            (
+                "crates/shared/Cargo.toml",
+                "[package]\nname = \"shared\"\nversion = \"0.1.0\"\n\n[workspace]\n",
+            ),
+            (
+                "design/other/other.fair",
+                "# fair\nvia deliver.code { path = \"../crates/other\" }\n",
+            ),
+            (
+                "crates/other/Cargo.toml",
+                "[package]\nname = \"other\"\nversion = \"0.1.0\"\n\n[workspace]\n",
+            ),
+        ],
+    );
+    let host = repo.start(&backend);
+    let code = "pub enum Shade {\n    Red,\n    Blue,\n}\n";
+    let (_, carried) = drive_crate(
+        &host,
+        &repo,
+        &backend,
+        "crates/shared",
+        code,
+        "shade\tsrc/lib.rs\tShade\tcarries\n",
+    );
+    carried.unwrap();
+    carry(&repo, &backend, &host);
+    host.finish(common::MERGE).unwrap();
+    drop(host);
+
+    let host = common::background_on(
+        &repo.0,
+        &backend,
+        common::options(backend.index(), false),
+        &["other"],
+    );
+    let host = TestHost::new(host.unwrap(), &repo.0);
+    // The crate passes to a new declaration, which the host leaves out.
+    repo.write("design/shared/shared.fair", &format!("# fair\n{shade}"));
+    repo.write(
+        "design/taken/taken.fair",
+        "# fair\nvia deliver.code { path = \"../crates/shared\" }\n",
+    );
+    repo.git(&["add", "."]);
+    repo.git(&["commit", "--quiet", "-m", "Move the declaration"]);
+    host.poke();
+    carry(&repo, &backend, &host);
+    assert!(
+        repo.git(&["show", "HEAD:crates/shared/src/lib.rs"])
+            .contains("Shade")
+    );
+}
+
+#[test]
+fn a_limited_land_removes_a_dropped_crate_that_a_left_out_workspace_holds() {
+    let backend = FakeBackend::new();
+    let shade = "pub enum shade = red | blue\n";
+    let shared = format!("# fair\nvia deliver.code {{ path = \"../crates/shared\" }}\n{shade}");
+    let repo = Repo::init(
+        "limited-dropped",
+        "# fair 1.0\n",
+        &[
+            (
+                "design/all/all.fair",
+                "# fair\nvia deliver.workspace { path = \"../crates\" }\n",
+            ),
+            ("design/shared/shared.fair", &shared),
+            (
+                "crates/shared/Cargo.toml",
+                "[package]\nname = \"shared\"\nversion = \"0.1.0\"\n\n[workspace]\n",
+            ),
+            (
+                "design/other/other.fair",
+                "# fair\nvia deliver.code { path = \"../crates/other\" }\n",
+            ),
+            (
+                "crates/other/Cargo.toml",
+                "[package]\nname = \"other\"\nversion = \"0.1.0\"\n\n[workspace]\n",
+            ),
+        ],
+    );
+    let host = repo.start(&backend);
+    let code = "pub enum Shade {\n    Red,\n    Blue,\n}\n";
+    let (_, carried) = drive_crate(
+        &host,
+        &repo,
+        &backend,
+        "crates/shared",
+        code,
+        "shade\tsrc/lib.rs\tShade\tcarries\n",
+    );
+    carried.unwrap();
+    carry(&repo, &backend, &host);
+    host.finish(common::MERGE).unwrap();
+    drop(host);
+
+    let host = common::background_on(
+        &repo.0,
+        &backend,
+        common::options(backend.index(), false),
+        &["other"],
+    );
+    let host = TestHost::new(host.unwrap(), &repo.0);
+    // The crate's declaration goes, and the workspace left out still holds its folder.
+    repo.write("design/shared/shared.fair", &format!("# fair\n{shade}"));
+    repo.git(&["add", "."]);
+    repo.git(&["commit", "--quiet", "-m", "Drop the declaration"]);
+    host.poke();
+    carry(&repo, &backend, &host);
+    assert_eq!(repo.git(&["ls-files", "crates/shared/src/lib.rs"]), "");
 }

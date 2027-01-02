@@ -68,6 +68,9 @@ enum NoteFinding {
     /// A line of the project's `unchecked.txt`: what the tool says it cannot check.
     #[codes(code = "unchecked", severity = Gap)]
     Unchecked,
+    /// A line `wrong` of that file: a fault of each deliverable, at its own line.
+    #[codes(code = "wrong", severity = Error)]
+    Wrong,
 }
 
 /// The project's file whose each line the summary layer's design check states as a gap in the tool.
@@ -897,6 +900,11 @@ impl Layer for NoteLayer {
         };
         if let Some(Whole(text)) = over.files().read_as::<Whole>(&UNCHECKED)?.present()? {
             for line in text.lines() {
+                if line == "wrong" {
+                    let code = NoteFinding::Wrong.declared();
+                    found.finding(code, fair_base::said!(line));
+                    continue;
+                }
                 let code = NoteFinding::Unchecked.declared();
                 found.finding_at(code, &part.at(), fair_base::said!(line));
             }

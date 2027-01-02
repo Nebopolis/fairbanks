@@ -34,6 +34,7 @@ pub opaque record CheckOn {
   included: map[RepoPath, Digest],
   own: bool,
   since: TreeId? = none,
+  settles: Settles? = none,
   declared: list[Declared]?,
   packages: map[NodeKey, CargoPackage],
   consumers: map[NodeKey, list[NodeKey]]
@@ -49,8 +50,13 @@ pub opaque record CheckOn {
     on = self,
     asked = Asked.design { scope = none }
   }
+  pub op settling(self, keys: set[NodeKey], project: bool) → CheckOn = CheckOn {
+    ...self,
+    settles = Settles { keys, project }
+  }
   pub op checks(self) → list[CheckAsk] = (
-    [self.design_check()] ++ (each d ∈ declared_of(self) · whole_ask(self, d))
+    [self.design_check()]
+    ++ (each d ∈ declared_of(self) where settled(self.settles, d, owned(d)) · whole_ask(self, d))
   )
   pub op names(self, name: CheckName) → bool = check_asked(self, name) ≠ none
     rule a_name_it_gives_can_be_asked must then (
@@ -74,6 +80,20 @@ pub opaque record CheckOn {
   ] = worker_ask_of(self, call, ctx)
   pub op run_of(self, stage: StageKey) → CheckAsk = stage_ask(self, stage, false)
   pub op compile_run_of(self, stage: StageKey) → CheckAsk = stage_ask(self, stage, true)
+
+record Settles { keys: set[NodeKey], project: bool }
+fn owned(d: Declared) → bool = ∃ key ∈ NodeKey · belongs(d, key)
+
+fn settled(settles: Settles?, d: Declared, owned: bool) → bool = (
+  match settles | none → true | @s → (s.project ∧ ¬ owned) ∨ (∃ key ∈ s.keys · belongs(d, key))
+)
+  rule a_full_host_settles_on_every_check must when settles = none then result
+  rule a_limited_host_that_runs_checks_runs_the_projects must when (
+    match settles | none → false | @s → s.project ∧ ¬ owned
+  ) then result
+  rule a_check_of_a_worked_deliverable_is_run must when (
+    match settles | none → false | @s → (∃ key ∈ s.keys · belongs(d, key))
+  ) then result
 
 pub opaque record CheckAsk { on: CheckOn, asked: Asked }
   pub op check(self) → CheckId = called_check(call_of(self))

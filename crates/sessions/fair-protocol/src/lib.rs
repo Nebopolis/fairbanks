@@ -42,9 +42,10 @@ pub mod views;
 mod who;
 
 pub use error::{CallRefused, Error, Halted, Unfound, Unread};
+pub use fair_carry::Active;
 #[cfg(feature = "fake")]
 pub use fake::FakeService;
-pub use hosts::{HostSide, Hostless, HostlessTurn, Hosts, StartedHost};
+pub use hosts::{HostSide, Hostless, HostlessTurn, Hosts, StartAsk, StartedHost};
 pub use ids::{EventId, ShowOf, SlotId};
 pub use mode::HostMode;
 pub use service::Service;

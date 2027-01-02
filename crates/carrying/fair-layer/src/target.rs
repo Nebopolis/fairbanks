@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::process::Command;
 
-use fair_base::{Files, FilesAs as _, InDeliverable, Name, RepoDir};
+use fair_base::{Files, FilesAs as _, InDeliverable, Name, NodeKey, RepoDir};
 use fair_form::{Format, Print, Printout};
 use fair_lang::{Design, Form, KindDecl, Rule};
 use fair_os::Emitted;
@@ -96,7 +96,7 @@ pub trait Derives: Send + Sync + 'static {
         Vec::new()
     }
 
-    /// Each folder whose derived file it writes over `design` and the tree `files`: the tree's file read once as its form, with what the design implies in place of what it held there.
+    /// Each folder whose derived file it writes over `design` and the tree `files`: the tree's file read once as its form, with what the design implies in place of what it held there. It writes only under a deliverable `works_on` holds.
     ///
     /// # Errors
     /// A file it reads does not read, or the design's imports do not resolve.
@@ -104,6 +104,7 @@ pub trait Derives: Send + Sync + 'static {
         &self,
         design: &Design,
         files: &dyn Files,
+        works_on: &dyn Fn(NodeKey) -> bool,
     ) -> Result<Vec<(RepoDir, Self::File)>, LayerError>;
 
     /// Erases this derive's file form for [`Target::derived`].
@@ -130,10 +131,20 @@ pub(crate) trait ErasedDerives: Send + Sync {
     fn reads(&self) -> Vec<InDeliverable>;
 
     /// Every derived file printed at this revision, whether or not the tree `files` already holds the same bytes.
-    fn derived(&self, design: &Design, files: &dyn Files) -> Result<Writes, LayerError>;
+    fn derived(
+        &self,
+        design: &Design,
+        files: &dyn Files,
+        works_on: &dyn Fn(NodeKey) -> bool,
+    ) -> Result<Writes, LayerError>;
 
     /// Each derived file, printed, that the tree `files` does not already hold so.
-    fn writes(&self, design: &Design, files: &dyn Files) -> Result<Writes, LayerError>;
+    fn writes(
+        &self,
+        design: &Design,
+        files: &dyn Files,
+        works_on: &dyn Fn(NodeKey) -> bool,
+    ) -> Result<Writes, LayerError>;
 }
 
 impl<D: Derives> ErasedDerives for D {
@@ -149,10 +160,15 @@ impl<D: Derives> ErasedDerives for D {
         Derives::reads(self)
     }
 
-    fn derived(&self, design: &Design, files: &dyn Files) -> Result<Writes, LayerError> {
+    fn derived(
+        &self,
+        design: &Design,
+        files: &dyn Files,
+        works_on: &dyn Fn(NodeKey) -> bool,
+    ) -> Result<Writes, LayerError> {
         let mut out = Writes::new();
         let file = self.file();
-        for (folder, value) in self.derive(design, files)? {
+        for (folder, value) in self.derive(design, files, works_on)? {
             let path = file.under(&folder);
             let written = Written::of(&value)?;
             out.insert(path, Some(written));
@@ -160,9 +176,14 @@ impl<D: Derives> ErasedDerives for D {
         Ok(out)
     }
 
-    fn writes(&self, design: &Design, files: &dyn Files) -> Result<Writes, LayerError> {
+    fn writes(
+        &self,
+        design: &Design,
+        files: &dyn Files,
+        works_on: &dyn Fn(NodeKey) -> bool,
+    ) -> Result<Writes, LayerError> {
         let mut out = Writes::new();
-        for (path, written) in self.derived(design, files)? {
+        for (path, written) in self.derived(design, files, works_on)? {
             if let Some(written) = written {
                 let held = files.read_as::<Printout>(&path)?.present().ok().flatten();
                 if held.as_ref() != Some(written.printout()) {

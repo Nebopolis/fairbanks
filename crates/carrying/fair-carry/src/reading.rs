@@ -666,9 +666,10 @@ impl StateRead<'_> {
         })
     }
 
-    /// The readings the host takes of the span being read with no reader, read off the owner: none unless every path its commits touch is a file of the design's text and the design, from the span's start to its end, changes only nodes that declare a deliverable at either end or says what it said, since such a commit leaves a reader nothing to judge. Each commit reads as its message says, every path it touches a technical change, from where its reach puts it.
+    /// The readings the host takes of the span being read with no reader, read off the owner: none unless every path its commits touch is a file of the design's text, or on a limited host one no unit of its works writes or watches, and the design, from the span's start to its end, changes only nodes that declare a deliverable at either end or says what it said, since such a commit leaves a reader nothing to judge. Each commit reads as its message says, every path it touches a technical change, from where its reach puts it.
     pub(crate) fn host_readings(
         &self,
+        engine: &Engine,
         repository: &Repository,
     ) -> Result<Option<Vec<Reading>>, CarryError> {
         let span = self.span()?;
@@ -678,7 +679,7 @@ impl StateRead<'_> {
         let mut touched = Vec::new();
         for logged in &span.past.commits {
             let paths = repository.paths_of(&logged.commit)?;
-            if !paths.iter().all(is_design_text) {
+            if engine.active().is_none() && !paths.iter().all(is_design_text) {
                 return Ok(None);
             }
             touched.push(paths);
@@ -687,10 +688,15 @@ impl StateRead<'_> {
         let (Ok(from), Ok(to)) = (repository.at(&span.from), repository.at(&span.to)) else {
             return Ok(None);
         };
+        if engine.active().is_some() && self.works_reach(engine, (&from, &to), &touched) {
+            return Ok(None);
+        }
         let (Ok(from), Ok(to)) = (from.at(), to.at()) else {
             return Ok(None);
         };
-        if !to.design().changes_only_deliverables(from.design())
+        // A span that touches no file of the design's text, as a limited host's may, leaves the design as it was.
+        if touched.iter().flatten().any(is_design_text)
+            && !to.design().changes_only_deliverables(from.design())
             && !says_what_it_said(from.design(), (to.design(), to.ties()), || {
                 nodes_said(from.design(), to.design())
             })
@@ -715,6 +721,32 @@ impl StateRead<'_> {
             })
             .collect();
         Ok(Some(readings))
+    }
+
+    /// Whether a unit of the engine's works at either end of a span writes or watches one of the `touched` paths that is no file of the design's text, or an end does not read, which leaves that unsaid.
+    fn works_reach(
+        &self,
+        engine: &Engine,
+        (from, to): (&fair_project::Snapshot<'_>, &fair_project::Snapshot<'_>),
+        touched: &[Vec<RepoPath>],
+    ) -> bool {
+        [from, to].into_iter().any(|end| {
+            let Ok(at) = end.at() else {
+                return true;
+            };
+            let Ok(works) = Engine::works(&engine.read(at, self.found())) else {
+                return true;
+            };
+            (touched.iter().flatten())
+                .filter(|path| !is_design_text(path))
+                .any(|path| {
+                    works.iter().any(|(_, work)| {
+                        work.units()
+                            .values()
+                            .any(|unit| unit.writes(path) || unit.stated().watched().contains(path))
+                    })
+                })
+        })
     }
 
     /// Checks the reading the reader returned, which waits in the state, against the span off the owner; a refusal goes back to the reader.
@@ -1058,7 +1090,9 @@ impl StateRead<'_> {
         let mut opened: Vec<Row> = moves.asked.iter().map(lost_row).collect();
         opened.extend(new_findings(design, &lost, &open));
         let record = CarryRecord::at(&after, engine.layers())?;
+        let whole = engine.whole_works(&after, found)?;
         let edits = HandEdits {
+            whole: whole.as_ref(),
             repository,
             before: &before,
             at: &after_at,
@@ -1074,14 +1108,28 @@ impl StateRead<'_> {
         opened.extend(left.opened);
         let judged =
             crate::change::RowsJudged::of(&works, &rows, after_at.at(), answered.compared());
-        opened.extend((judged.unjudged.iter()).map(|node| unjudged_row(*node, &taken.from)));
+        // A node the layers of a left-out deliverable judge is not one no layer carries back.
+        // The host's own works, read with the edit's rows, and the whole engine's must both leave a node unjudged.
+        let unjudged: BTreeSet<_> = match &whole {
+            None => judged.unjudged.clone(),
+            Some(all) => {
+                let by_all =
+                    crate::change::RowsJudged::of(all, &rows, after_at.at(), answered.compared());
+                (judged.unjudged.intersection(&by_all.unjudged).copied()).collect()
+            }
+        };
+        opened.extend((unjudged.iter()).map(|node| unjudged_row(*node, &taken.from)));
         let back_rows = !rows.is_empty() && !judged.units.is_empty();
         let carry = design_changed(before_at.design(), after_at.at().design())
             || !rows.is_empty()
             || moves.has_moved()
             || triggers_writes(engine, &after_at, &works, &changed);
         let asks = EditOwes::of_follow(left.fresh, left.back, back_rows, carry);
-        let seen = engine.found_of(after_at.at().design(), || Some(design.clone()));
+        let seen = engine.found_of(
+            after_at.at().design(),
+            || after.at().ok(),
+            || Some(design.clone()),
+        );
         let shows = seen.as_ref().map_or(found, |seen| &seen.found);
         let alone = changed.iter().all(is_design_text);
         let same = left_same(
@@ -1125,13 +1173,15 @@ struct HandEdits<'f> {
     at: &'f Revision<'f>,
     works: &'f Works,
     record: &'f CarryRecord,
+    /// The works of the whole engine, on a limited host.
+    whole: Option<&'f Works>,
     /// Where the edit began.
     from: &'f ViewCommit,
     answered: &'f Answered<'f>,
 }
 
 impl HandEdits<'_> {
-    /// Adds to `left` what becomes of `path`, which the edit's commits left as `file`, from where `origin` says they come; nothing for a path no unit writes, or one that stands as it was carried.
+    /// Adds to `left` what becomes of `path`, which the edit's commits left as `file`, from where `origin` says they come; nothing for a path that stands as it was carried, or that no unit writes but for the row of one a limited host leaves out.
     fn read(
         &self,
         (path, file): (&RepoPath, Option<&TreeFile>),
@@ -1145,6 +1195,10 @@ impl HandEdits<'_> {
         }
         let writers = self.works.writers(path);
         let Some((first, _)) = writers.first() else {
+            // The record keeps the carried blob, so a host that works on the output still finds the edit.
+            if carried.is_some() && self.whole.is_some_and(|all| !all.writers(path).is_empty()) {
+                left.opened.push(left_out_row(path, self.from));
+            }
             return Ok(());
         };
         let upstream = origin.is_some_and(|origin| origin.stands());
@@ -1510,6 +1564,17 @@ fn lost_row(tie: &Tie) -> Row {
         .suggesting(fair_base::CitedText::from(
             "Point the row at the code, or remove it.",
         ));
+    fair_propagate::row_of_noted(&noted)
+}
+
+/// The row of a hand edit of an output a limited host leaves out.
+fn left_out_row(path: &RepoPath, from: &ViewCommit) -> Row {
+    let text = format!(
+        "{path} was edited after {from}, and this host leaves its deliverable out. The next host that works on it takes the edit."
+    );
+    let found = fair_base::FindingKind::from(fair_base::ReportKind::CONCRETE_EDIT_NEEDED);
+    let at = RowAt::Path(path.clone());
+    let noted = Noted::new(&kinds::LEFT_OUT_EDIT, at, found, fair_base::said!(&text));
     fair_propagate::row_of_noted(&noted)
 }
 

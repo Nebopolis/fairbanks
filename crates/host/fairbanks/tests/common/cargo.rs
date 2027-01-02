@@ -78,6 +78,11 @@ impl CargoCall {
         self.args.first().is_some_and(|arg| arg == subcommand)
     }
 
+    /// Whether it runs in the folder `part`.
+    pub(crate) fn runs_in(&self, part: &str) -> bool {
+        self.dir.ends_with(part)
+    }
+
     /// The one test it runs, by its path in its crate, where it runs one.
     pub(crate) fn test(&self) -> Option<&str> {
         self.after("--exact")

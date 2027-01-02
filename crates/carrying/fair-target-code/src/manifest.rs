@@ -121,9 +121,13 @@ impl Derives for Manifests {
         &self,
         design: &Design,
         files: &dyn Files,
+        works_on: &dyn Fn(NodeKey) -> bool,
     ) -> Result<Vec<(RepoDir, ManifestText)>, LayerError> {
         let mut manifests: BTreeMap<RepoDir, ManifestText> = BTreeMap::new();
         for own in design.deliverables().of(&WORKSPACE) {
+            if !works_on(own.deliverable().key) {
+                continue;
+            }
             let own_folder = own.ships();
             let mut folders = Vec::new();
             for member in design.deliverables().members_of(own) {
@@ -143,5 +147,56 @@ impl Derives for Manifests {
             manifests.insert(own_folder.clone(), manifest);
         }
         Ok(manifests.into_iter().collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use fair_base::RepoPath;
+    use fair_form::Whole;
+    use fair_layer::Target as _;
+    use fair_layer::engine::InUse;
+    use fair_os::{Disk, Scratch, WholeFile as _};
+    use fair_project::{Folder, GitCaller, Identity, Opening};
+
+    use crate::Code;
+
+    #[test]
+    fn a_derive_writes_only_under_the_deliverables_worked_on() {
+        let in_use = InUse::new(Code.kinds(), Code.derived(), &[], &[]).expect("kinds read");
+        let caller = GitCaller {
+            mark: fair_base::fixed!(fair_project::EnvMark, "FAIR_MANIFEST_TEST"),
+            identity: fair_base::fixed!(Identity, "Fixed <fixed@example.com>"),
+            leaves_out: Vec::new(),
+            bound: Duration::from_mins(1),
+        };
+        let opening = Opening::over(in_use.language().clone(), caller).expect("std loads");
+        let scratch = Scratch::new().expect("scratch");
+        let design = scratch.path().join("design");
+        for name in ["one", "two"] {
+            Disk::make_dir(&design.join(name)).expect("folder");
+            let text = format!("# fair\nvia deliver.workspace {{ path = \"../{name}\" }}\n");
+            (design.join(name).join("pub.fair"))
+                .write_whole(&Whole(text))
+                .expect("design file");
+        }
+        let folder = Folder::read(&design, &opening).expect("folder");
+        let folder = folder
+            .write(&folder.normalized().expect("ids"))
+            .expect("write ids");
+        let written = |in_use: &InUse| -> Vec<RepoPath> {
+            let revision = in_use.read(folder.at().expect("at"));
+            let files = revision.derived_files().expect("derives");
+            files.into_keys().collect()
+        };
+        let one = fair_base::fixed!(RepoPath, "one/Cargo.toml");
+        let two = fair_base::fixed!(RepoPath, "two/Cargo.toml");
+        assert_eq!(written(&in_use), [one, two.clone()]);
+        let words = vec!["two".to_owned()];
+        let limited =
+            in_use.with_active(Some(&fair_layer::Active::try_from(words).expect("words")));
+        assert_eq!(written(&limited), [two]);
     }
 }

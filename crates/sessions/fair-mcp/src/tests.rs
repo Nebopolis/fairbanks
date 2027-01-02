@@ -18,8 +18,9 @@ use fair_protocol::calls::{self, Connection, HostCall as _};
 use fair_protocol::events::{Event, Fact, FeedItem, Question, Told};
 use fair_protocol::prelude::{Said, TileKey};
 use fair_protocol::{
-    Caller, EventId, FakeService, HostLock, HostMode, Hostless, HostlessTurn, Hosts, JobSession,
-    JobStanding, OnDisk, Returns, Role, Service, SessionKind, StartedHost, UserDir,
+    Active, Caller, EventId, FakeService, HostLock, HostMode, Hostless, HostlessTurn, Hosts,
+    JobSession, JobStanding, OnDisk, Returns, Role, Service, SessionKind, StartAsk, StartedHost,
+    UserDir,
 };
 use serde::Deserialize;
 
@@ -85,6 +86,8 @@ impl TempDir {
 struct Side {
     hosts: Mutex<BTreeMap<PathBuf, Arc<FakeService>>>,
     starts: Mutex<Vec<(Option<HostMode>, bool)>>,
+    /// The deliverables each start asked for.
+    asked_for: Mutex<Vec<Option<Active>>>,
     /// How many ends of a session that served hosts it heard.
     ended: AtomicUsize,
     /// Whether a start of a host fails.
@@ -107,16 +110,19 @@ impl Hosts for Side {
     fn start(
         &self,
         lock: HostLock,
-        mode: Option<HostMode>,
+        ask: StartAsk,
         paused: bool,
     ) -> Result<StartedHost, fair_protocol::Error> {
+        let StartAsk { mode, deliverables } = ask;
         if self.refuses.load(Ordering::SeqCst) {
             return Err(fair_protocol::CallRefused::ClaimHeld.into());
         }
         self.starts.lock().unwrap().push((mode, paused));
+        self.asked_for.lock().unwrap().push(deliverables.clone());
         let fake = self.host(lock.claim().root());
         let mode = mode.unwrap_or_default();
         fake.set_mode(mode);
+        fake.set_deliverables(deliverables.clone());
         let service: Arc<dyn Service> = fake.clone();
         let socket = lock.serve(Arc::clone(&service));
         let local = Connection::Local(Arc::clone(&service), Caller::default());
@@ -130,6 +136,7 @@ impl Hosts for Side {
         Ok(StartedHost {
             service,
             mode,
+            deliverables,
             socket,
             after,
         })
@@ -3235,4 +3242,223 @@ fn a_later_reading_is_answered_by_its_number_and_a_refused_call_names_itself() {
         "{words}"
     );
     assert!(words.ends_with(&rendered(&Told::Unreturned(Returns::Read), role)));
+}
+
+#[test]
+fn a_start_hands_its_deliverables_to_the_configured_orchestrator() {
+    let (machine, root) = (Machine::new(), TempDir::repo());
+    let cfg = TempDir::new();
+    cfg.path()
+        .join("local.toml")
+        .write_whole(&Whole("orchestrator = [\"orch-bin\"]\n".to_owned()))
+        .unwrap();
+    let runner = Arc::new(fair_os::Scripted::new(|_run| {
+        Ok(fair_os::End::fake(
+            fair_os::By::Exit(fair_os::Exit::Code(1)),
+            fair_os::Printed::fake(fair_os::Emitted::empty(), fair_os::Emitted::empty()),
+        ))
+    }));
+    let plugin = Plugin::new(
+        Arc::new(FakeSession::new("sup-words".parse().ok(), None)),
+        machine.home().with_config(cfg.path().to_path_buf()),
+        Arc::clone(&machine.side) as Arc<dyn fair_protocol::HostSide>,
+        fair_base::OwnWords::words(&ARMS).widen(),
+    )
+    .with_swap(None)
+    .with_runner(Arc::clone(&runner) as Arc<dyn fair_os::Runner>);
+
+    run(
+        plugin,
+        root.path(),
+        &[call(1, "start", r#"{"deliverables":["page","design"]}"#)],
+    );
+
+    let runs = runner.given(|run, _| {
+        (run.command().get_args())
+            .map(|arg| Path::new(arg).display().to_string())
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(
+        runs,
+        vec![vec![
+            root.path().display().to_string(),
+            "--deliverables".to_owned(),
+            "design,page".to_owned(),
+        ]]
+    );
+}
+
+#[test]
+fn a_start_names_its_deliverables_and_joining_a_host_with_others_warns() {
+    let (machine, root) = (Machine::new(), TempDir::repo());
+    let started = run(
+        machine.plugin("names", None),
+        root.path(),
+        &[call(
+            1,
+            "start",
+            r#"{"mode":"background","deliverables":["page"]}"#,
+        )],
+    );
+    assert!(
+        text(&started[0]).contains("It works on the deliverables page alone."),
+        "{}",
+        text(&started[0])
+    );
+
+    let (machine, root) = (Machine::new(), TempDir::repo());
+    let fake = Arc::new(FakeService::default());
+    let _served = serve(root.path(), &fake);
+    for arguments in [
+        r#"{"deliverables":["code"]}"#,
+        r#"{"mode":"background","deliverables":["code"]}"#,
+    ] {
+        let joined = run(
+            machine.plugin("joins", None),
+            root.path(),
+            &[call(1, "start", arguments)],
+        );
+        assert!(
+            text(&joined[0]).contains(
+                "The host works on every deliverable, whatever deliverables this call names."
+            ),
+            "{}",
+            text(&joined[0])
+        );
+    }
+}
+
+#[test]
+fn an_empty_list_of_deliverables_starts_nothing() {
+    let (machine, root) = (Machine::new(), TempDir::repo());
+    let replies = run(
+        machine.plugin("empty", None),
+        root.path(),
+        &[call(1, "start", r#"{"deliverables":[]}"#)],
+    );
+    assert!(failed(&replies[0]), "{:?}", replies[0]);
+    assert!(
+        text(&replies[0]).contains("the list of deliverables is empty"),
+        "{}",
+        text(&replies[0])
+    );
+    assert_eq!(machine.side.starts().len(), 0);
+}
+
+#[test]
+fn start_on_a_project_below_the_top_of_a_checkout_is_refused_and_starts_nothing() {
+    let (machine, root) = (Machine::new(), TempDir::repo());
+    let nested = root.path().join("nested");
+    Disk::make_dir(&nested.join("design")).unwrap();
+    (nested.join("design/project.fair"))
+        .write_whole(&Whole("# fair 1.0\n".to_owned()))
+        .unwrap();
+    let plain = root.path().join("plain");
+    Disk::make_dir(&plain).unwrap();
+
+    let refused = run(
+        machine.plugin("nested", None),
+        root.path(),
+        &[call(1, "start", r#"{"job":"nested"}"#)],
+    );
+    assert!(failed(&refused[0]), "{:?}", refused[0]);
+    assert!(
+        text(&refused[0]).contains("lies inside a checkout and is not its root"),
+        "{}",
+        text(&refused[0])
+    );
+    let from_within = run(
+        machine.plugin("within", None),
+        &nested,
+        &[call(1, "start", "{}")],
+    );
+    assert!(failed(&from_within[0]), "{:?}", from_within[0]);
+    assert_eq!(machine.side.starts().len(), 0);
+
+    let started = run(
+        machine.plugin("plain", None),
+        root.path(),
+        &[call(1, "start", r#"{"job":"plain"}"#)],
+    );
+    assert!(!failed(&started[0]), "{:?}", started[0]);
+}
+
+#[test]
+fn a_second_start_and_a_launched_host_warn_of_other_deliverables() {
+    let (machine, root) = (Machine::new(), TempDir::repo());
+    let again = run(
+        machine.plugin("again", None),
+        root.path(),
+        &[
+            call(1, "start", r#"{"mode":"background"}"#),
+            call(2, "start", r#"{"deliverables":["page"]}"#),
+        ],
+    );
+    assert!(
+        text(&again[1]).contains(
+            "The host works on every deliverable, whatever deliverables this call names."
+        ),
+        "{}",
+        text(&again[1])
+    );
+
+    let (machine, root) = (Machine::new(), TempDir::repo());
+    let cfg = TempDir::new();
+    cfg.path()
+        .join("local.toml")
+        .write_whole(&Whole("orchestrator = [\"orch-bin\"]\n".to_owned()))
+        .unwrap();
+    // The launcher starts a host that works on everything, whatever it is told.
+    let fake = Arc::new(FakeService::default());
+    fake.set_mode(HostMode::External);
+    let root_path = root.path().to_path_buf();
+    let served = Arc::new(Mutex::new(None));
+    let served_for_script = Arc::clone(&served);
+    let runner = Arc::new(fair_os::Scripted::new(move |_run| {
+        *served_for_script.lock().unwrap() = Some(serve(&root_path, &fake));
+        Ok(fair_os::End::fake(
+            fair_os::By::Exit(fair_os::Exit::Code(0)),
+            fair_os::Printed::fake(fair_os::Emitted::empty(), fair_os::Emitted::empty()),
+        ))
+    }));
+    let plugin = Plugin::new(
+        Arc::new(FakeSession::new("sup-ignored".parse().ok(), None)),
+        machine.home().with_config(cfg.path().to_path_buf()),
+        Arc::clone(&machine.side) as Arc<dyn fair_protocol::HostSide>,
+        fair_base::OwnWords::words(&ARMS).widen(),
+    )
+    .with_swap(None)
+    .with_runner(runner as Arc<dyn fair_os::Runner>);
+    let launched = run(
+        plugin,
+        root.path(),
+        &[call(1, "start", r#"{"deliverables":["page"]}"#)],
+    );
+    drop(served);
+    assert!(
+        text(&launched[0]).contains(
+            "The host works on every deliverable, whatever deliverables this call names."
+        ),
+        "{}",
+        text(&launched[0])
+    );
+}
+
+#[test]
+fn a_restarted_server_takes_back_its_host_on_its_deliverables() {
+    let (machine, root) = (Machine::new(), TempDir::repo());
+    let carry: Carry = format!(
+        r#"{{"initialized":true,"jobs":[{{"root":"{}","hold":{{"Served":{{"paused":true,"mode":"in_session","deliverables":["page"]}}}},"after":null}}]}}"#,
+        root.path().display()
+    )
+    .parse()
+    .unwrap();
+    serve_script(
+        machine.plugin("sup", None),
+        root.path(),
+        Some(carry),
+        vec![Some(line(&call(1, "status", "{}")))],
+    );
+    let asked = machine.side.asked_for.lock().unwrap().clone();
+    assert_eq!(asked, [Active::try_from(vec!["page".to_owned()]).ok()]);
 }
