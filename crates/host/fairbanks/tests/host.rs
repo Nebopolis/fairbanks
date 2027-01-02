@@ -11328,9 +11328,8 @@ fn a_limited_host_reads_an_edit_of_what_it_leaves_out_with_no_reader() {
     );
 }
 
-/// A host writes the rows that a committed design lacks, so a start reads its words as the design will stand.
 #[test]
-fn a_start_takes_a_deliverable_whose_line_has_no_row_yet() {
+fn a_start_on_a_line_with_no_row_yet_says_to_format_the_design() {
     let repo = Repo::new("newline");
     repo.write("design/notes/pub.fair", &notes("notes"));
     let line =
@@ -11338,17 +11337,17 @@ fn a_start_takes_a_deliverable_whose_line_has_no_row_yet() {
     common::write(&repo.path().join("design/asked.fair"), line);
     repo.git(&["add", "--all"]);
     repo.git(&["commit", "--quiet", "-m", "Have the design questioned"]);
+    let started = common::in_session_on(repo.path(), given(), &["design"]);
+    let refused = started.map_err(Error::from).err().unwrap().to_string();
+    assert!(refused.contains("`fairbanks design fmt`"), "{refused}");
 
+    repo.write("design/asked.fair", line);
+    repo.git(&["add", "--all"]);
+    repo.git(&["commit", "--quiet", "-m", "Give the line its row"]);
     let host = common::in_session_on(repo.path(), given(), &["design"]).unwrap();
     let ask = common::ask(r#"{"layers":["critique"]}"#).unwrap();
     host.run(&Caller::default(), calls::RunCarry { ask })
         .unwrap();
-    let next = host.step(calls::Step {}).unwrap().next;
-    let NextStep::Task { brief, .. } = next else {
-        panic!("a reader questions the design: {next:?}");
-    };
-    let brief = common::heard(&brief);
-    assert!(brief.contains("Notes that somebody keeps."), "{brief}");
 }
 
 #[test]

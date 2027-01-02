@@ -31,6 +31,8 @@ pub struct Unnamed {
     pub kinds: Vec<String>,
     /// Its deliverables, each as a word names it alone.
     pub deliverables: Vec<String>,
+    /// Whether the word names a deliverable whose line has no row in the ids table yet, which the design leaves out.
+    pub lacks_row: bool,
 }
 
 impl TryFrom<Vec<String>> for Active {
@@ -81,27 +83,45 @@ impl Active {
             || own_name(design, deliverable).is_some_and(|name| self.0.contains(&name))
     }
 
-    /// The first word that names no deliverable of `design`, by its kind or by its own name; none where a file of the design does not read, which may hold what a word names. A line with no row yet declares its deliverable too, since a host gives it one.
+    /// The first word that names no deliverable of `design`, by its kind or by its own name; none where a file of the design does not read, which may hold what a word names.
     #[must_use]
     pub fn unnamed(&self, design: &Design) -> Option<Unnamed> {
         if !design.unread().is_empty() {
             return None;
         }
+        let named = Named::of(design);
+        let word = (self.0.iter()).find(|word| !named.holds(word))?;
         let keyed = design.keyed_whole(None).ok().flatten();
-        let design = keyed.as_ref().unwrap_or(design);
-        let kinds: BTreeSet<String> = (design.deliverables().iter())
-            .map(|deliverable| deliverable.kind.word().to_string())
-            .collect();
-        let deliverables: BTreeSet<String> = (design.deliverables().iter())
-            .filter_map(|deliverable| own_name(design, deliverable))
-            .collect();
-        let word =
-            (self.0.iter()).find(|word| !kinds.contains(*word) && !deliverables.contains(*word))?;
         Some(Unnamed {
             word: word.clone(),
-            kinds: kinds.into_iter().collect(),
-            deliverables: deliverables.into_iter().collect(),
+            lacks_row: keyed.is_some_and(|keyed| Named::of(&keyed).holds(word)),
+            kinds: named.kinds.into_iter().collect(),
+            deliverables: named.deliverables.into_iter().collect(),
         })
+    }
+}
+
+/// What a word can name in a design: the kinds of its deliverables, and each that a word names alone.
+struct Named {
+    kinds: BTreeSet<String>,
+    deliverables: BTreeSet<String>,
+}
+
+impl Named {
+    fn of(design: &Design) -> Named {
+        let all = design.deliverables();
+        Named {
+            kinds: (all.iter())
+                .map(|deliverable| deliverable.kind.word().to_string())
+                .collect(),
+            deliverables: (all.iter())
+                .filter_map(|deliverable| own_name(design, deliverable))
+                .collect(),
+        }
+    }
+
+    fn holds(&self, word: &String) -> bool {
+        self.kinds.contains(word) || self.deliverables.contains(word)
     }
 }
 
