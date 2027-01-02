@@ -445,19 +445,17 @@ impl Opening {
         }
         let git = Git::open(dir, self.caller().clone()).git()?;
         held.commit = git.head().git()?.commit.map(|commit| commit.to_string());
-        // The repository it borrows from knows what landed since; its own refs are as they were cloned, which only a space that borrows from none can go by.
-        let landed = match git.borrows_from() {
-            None => git.landed().git()?,
-            Some(store) => (store.ends_with(".git"))
-                .then(|| store.parent())
-                .flatten()
-                .and_then(|checkout| Git::open(checkout, self.caller().clone()).ok())
-                .filter(|source| source.common_dir() == store)
-                .map(|source| source.landed())
-                .transpose()
-                .git()?
-                .flatten(),
-        };
+        // Only the repository it borrows from knows what landed since, as its own refs are as they were cloned.
+        let landed = (git.borrows_from())
+            .filter(|store| store.ends_with(".git"))
+            .and_then(|store| {
+                let source = Git::open(store.parent()?, self.caller().clone()).ok()?;
+                (source.common_dir() == store).then_some(source)
+            })
+            .map(|source| source.landed())
+            .transpose()
+            .git()?
+            .flatten();
         if let Some(landed) = landed {
             held.landed = Some(landed.commit.to_string());
             held.behind = git.past_head(&landed.commit).git()?;

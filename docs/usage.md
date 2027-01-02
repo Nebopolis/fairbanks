@@ -366,7 +366,7 @@ Then check it with `fairbanks check -C <DIR> design`, and run a host on it with 
 
 ### List them
 
-`fairbanks scratch list` shows each space in your data folder: its question, the commit of each codebase and how many commits the landed one is ahead as this machine knows, how many nodes it has, and whether a host runs. A folder that does not read is listed with the reason. `--json` prints the same.
+`fairbanks scratch list` shows each space in your data folder: its question, the commit of each codebase and how many commits the landed one is ahead as this machine knows, which it does not for a codebase cloned from a bare or shallow repository, how many nodes it has, and whether a host runs. A folder that does not read is listed with the reason. `--json` prints the same.
 
 ### Promote nodes into a project
 
@@ -381,7 +381,7 @@ Without `--write` nothing changes. The command prints the text it would add, the
 
 With `--write` it writes the same into the project's working tree. It commits nothing and starts nothing. The nodes stay in the space, and they get new ids in the project.
 
-- A name of `extra.NAME.` for the project's own codebase becomes the project's own.
+- A name of `extra.NAME.` for the project's own codebase becomes the project's own: bare in its own folder or from the top folder, and else written with its folder, such as `paint.shade`.
 - A name of another import stays only where the project has an import of that name.
 - A node that names another node of the space is refused unless you name that one too. The message lists each.
 - A tie into `code/NAME` becomes a tie of the project's deliverable that holds the file. A tie with no such deliverable, whose item the project no longer holds, or that names no file, is left out and said.

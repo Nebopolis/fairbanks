@@ -254,7 +254,7 @@ pub(crate) enum ScratchOp {
         /// The question the space is for.
         #[arg(long, value_name = "TEXT")]
         about: Option<String>,
-        /// The folder to make it in. Default: `fairbanks/scratch` in your data folder (`XDG_DATA_HOME`, else `~/.local/share`).
+        /// The folder to make it in. Default: `fairbanks/scratch` in your data folder (`XDG_DATA_HOME` when it is an absolute path, else `~/.local/share`).
         #[arg(long = "in", value_name = "DIR")]
         into: Option<PathBuf>,
     },

@@ -402,7 +402,10 @@ fn a_promote_says_what_it_would_do_and_writes_nothing_until_asked() {
 
     assert!(ok, "{preview}");
     assert!(preview.contains("would write "), "{preview}");
-    assert!(preview.contains("+use paint { shade }"), "{preview}");
+    assert!(
+        preview.contains("+fn pick(m: mood, x: color, s: paint.shade)"),
+        "{preview}"
+    );
     assert!(
         preview.contains("+fn other(m: mood) → mood = m"),
         "{preview}"
@@ -421,7 +424,7 @@ fn a_promote_says_what_it_would_do_and_writes_nothing_until_asked() {
     let moved = read(&colors.join("design/moods.fair"));
     assert!(!moved.contains("extra."), "{moved}");
     assert!(!moved.contains("ideas."), "{moved}");
-    assert!(moved.contains("use paint { shade }"), "{moved}");
+    assert!(moved.contains("paint.shade.dark"), "{moved}");
     machine.passes(&colors, &["check", "design"]);
     let ties = read(&colors.join("design/meta/ties.tsv"));
     assert_eq!(
@@ -633,7 +636,8 @@ fn a_promote_rewrites_each_way_of_writing_a_landed_name() {
     let moved = read(&colors.join("design/moods.fair"));
     assert!(!moved.contains("colors."), "{moved}");
     assert!(!moved.contains("use extra.colors"), "{moved}");
-    assert!(moved.contains("use paint { shade }"), "{moved}");
+    assert!(moved.contains("s: paint.shade"), "{moved}");
+    assert!(!moved.contains("use paint"), "{moved}");
     assert!(moved.contains("use extra.linux { peer_cred }"), "{moved}");
     machine.passes(&colors, &["check", "design"]);
 }
@@ -856,4 +860,96 @@ fn the_list_reads_a_codebase_with_a_space_in_its_name_and_a_source_that_is_a_bar
         .find(|line| line.contains("code/bare"))
         .unwrap_or_default();
     assert!(!bare.is_empty() && !bare.contains("landed"), "{printed}");
+}
+
+/// Names of two folders that end alike, a word before a dot that is no folder, and a second member of a module the file may bring already.
+const ALIKE: &str = "# fair\nuse extra.colors.paint\nuse extra.colors.ink\nuse extra.linux { fs_write }\n\nfn matches(a: paint.shade, b: ink.shade) → bool = a = paint.shade.dark ∧ b = ink.shade.blue\n\nrecord ticket { fee: int }\n\ninterface Desk\n  op Take(ticket) writes input.fee\n\nfn wrote(w: fs_write) → text = w.file\n";
+
+#[test]
+fn a_promote_keeps_a_folder_in_a_name_and_every_other_word_before_a_dot() {
+    let machine = Machine::new();
+    let (space, colors) = machine.ideas();
+    write(
+        &colors.join("design/ink/ink.fair"),
+        "# fair\npub enum shade =\n  | blue\n  | red\n",
+    );
+    machine.passes(&colors, &["design", "fmt", "design"]);
+    machine.commit(&colors, &[]);
+    machine.git(
+        &space.join("code/colors"),
+        &["pull", "--quiet", "origin", "main"],
+    );
+    write(&space.join("design/ideas/alike.fair"), ALIKE);
+    write(
+        &space.join("design/ideas/owner.fair"),
+        "# fair\nuse extra.linux { peer_cred }\n\nfn owner(c: peer_cred) → int = c.uid\n",
+    );
+    machine.passes(&space, &["design", "fmt", "design"]);
+    machine.passes(&space, &["check", "design"]);
+    let (ok, printed) = machine.promote(&space, &["ideas.owner"], &colors, "alike.fair", true);
+    assert!(ok, "{printed}");
+
+    let nodes = ["ideas.matches", "ideas.ticket", "ideas.Desk", "ideas.wrote"];
+    let (ok, printed) = machine.promote(&space, &nodes, &colors, "alike.fair", true);
+
+    assert!(ok, "{printed}");
+    let moved = read(&colors.join("design/alike.fair"));
+    assert!(moved.contains("paint.shade.dark"), "{moved}");
+    assert!(moved.contains("ink.shade.blue"), "{moved}");
+    assert!(moved.contains("writes input.fee"), "{moved}");
+    // The second member of the module joins the line the file had.
+    assert_eq!(moved.matches("use extra.linux").count(), 1, "{moved}");
+    assert!(moved.contains("peer_cred, fs_write"), "{moved}");
+    machine.passes(&colors, &["check", "design"]);
+}
+
+#[test]
+fn a_promote_whose_bare_name_a_binder_would_take_is_refused() {
+    let machine = Machine::new();
+    let (space, colors) = machine.ideas();
+    write(
+        &colors.join("design/limits/limits.fair"),
+        "# fair\npub const cap: int = 3\n",
+    );
+    machine.passes(&colors, &["design", "fmt", "design"]);
+    machine.commit(&colors, &[]);
+    machine.git(
+        &space.join("code/colors"),
+        &["pull", "--quiet", "origin", "main"],
+    );
+    write(
+        &space.join("design/ideas/within.fair"),
+        "# fair\nuse extra.colors.limits\n\nfn raised(xs: list[int]) → list[int] = each cap ∈ xs · cap + limits.cap\n",
+    );
+    machine.passes(&space, &["design", "fmt", "design"]);
+    machine.passes(&space, &["check", "design"]);
+
+    let (ok, printed) = machine.promote(&space, &["ideas.raised"], &colors, "limits/w.fair", true);
+
+    assert!(
+        !ok && printed.contains("would mean something else"),
+        "{printed}"
+    );
+}
+
+#[test]
+fn the_list_claims_nothing_of_what_landed_on_a_shallow_source() {
+    let machine = Machine::new();
+    let plain = machine.plain();
+    machine.commit(&plain, &[("more", "a\n")]);
+    let address = format!("file://{}", text(&plain));
+    machine.git(
+        &machine.path(""),
+        &["clone", "--quiet", "--depth", "1", &address, "shallow"],
+    );
+    let shallow = machine.path("shallow");
+    machine.passes(
+        &machine.path(""),
+        &["scratch", "new", "thin", &text(&shallow)],
+    );
+
+    let printed = machine.passes(&machine.path(""), &["scratch", "list"]);
+
+    assert!(printed.contains("holds "), "{printed}");
+    assert!(!printed.contains("landed"), "{printed}");
 }

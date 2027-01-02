@@ -126,6 +126,15 @@ fn keyed(design: &Design) -> Option<Design> {
 struct Map {
     files: Vec<MapFile>,
     nodes: Vec<MapNode>,
+    /// Where each node lies in `nodes`, by its key.
+    #[serde(skip)]
+    by_key: BTreeMap<String, usize>,
+    /// Where each node lies in `nodes`, by its name.
+    #[serde(skip)]
+    by_name: BTreeMap<String, usize>,
+    /// Where each node at the top of a file and each node under it lie in `nodes`, by the top node's key, as the file orders them.
+    #[serde(skip)]
+    by_top: BTreeMap<String, Vec<usize>>,
 }
 
 #[derive(Deserialize)]
@@ -166,12 +175,37 @@ impl Map {
         let json = Json(design.map(None)).pretty().map_err(|_| {
             crate::error::io(Path::new("map"), &std::io::ErrorKind::InvalidData.into())
         })?;
-        let Json(map) = read_text(json)?;
+        let Json(mut map) = read_text::<Json<Map>>(json)?;
+        map.index();
         Ok(map)
     }
 
+    /// Orders the names of each file and finds each node once, since a promote asks for a node once for each name of the design.
+    fn index(&mut self) {
+        for file in &mut self.files {
+            file.names.sort_by_key(|name| name.start);
+        }
+        let nodes = self.nodes.iter().enumerate();
+        self.by_key = nodes
+            .clone()
+            .map(|(at, node)| (node.key.clone(), at))
+            .collect();
+        self.by_name = nodes.map(|(at, node)| (node.name.clone(), at)).collect();
+        let mut by_top: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+        for (at, node) in self.nodes.iter().enumerate() {
+            by_top
+                .entry(self.top(node).key.clone())
+                .or_default()
+                .push(at);
+        }
+        for under in by_top.values_mut() {
+            under.sort_by_key(|at| (self.nodes.get(*at)).map(|node| (node.start, node.end)));
+        }
+        self.by_top = by_top;
+    }
+
     fn node(&self, key: &str) -> Option<&MapNode> {
-        self.nodes.iter().find(|node| node.key == key)
+        self.nodes.get(*self.by_key.get(key)?)
     }
 
     /// The node at the top of a file that `node` is, or is under.
@@ -185,41 +219,42 @@ impl Map {
         node
     }
 
+    /// The node named `name`.
+    fn named(&self, name: &str) -> Option<&MapNode> {
+        self.nodes.get(*self.by_name.get(name)?)
+    }
+
     /// The node at the top of a file named `name`.
     fn top_named(&self, name: &str) -> Option<&MapNode> {
-        (self.nodes.iter()).find(|node| node.name == name && self.top(node).key == node.key)
+        (self.named(name)).filter(|node| self.top(node).key == node.key)
     }
 
     /// The node that the longest part of the dotted path `path` names.
     fn longest(&self, path: &str) -> Option<&MapNode> {
-        (self.nodes.iter())
-            .filter(|node| {
-                (path.strip_prefix(node.name.as_str()))
-                    .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
-            })
-            .max_by_key(|node| node.name.len())
+        std::iter::successors(Some(path), |path| Some(path.rsplit_once('.')?.0))
+            .find_map(|path| self.named(path))
     }
 
     /// The nodes of the top node `top`, itself among them, as the file orders them.
-    fn under(&self, top: &str) -> Vec<&MapNode> {
-        let mut under: Vec<&MapNode> = (self.nodes.iter())
-            .filter(|node| self.top(node).key == top)
-            .collect();
-        under.sort_by_key(|node| (node.start, node.end));
-        under
+    fn under(&self, top: &str) -> impl Iterator<Item = &MapNode> {
+        let under = self.by_top.get(top).into_iter().flatten();
+        under.filter_map(|at| self.nodes.get(*at))
     }
 
-    /// The names written in the text of `node`, its declarations left out.
+    /// The names written in the text of `node`, its declarations left out, as the file orders them.
     fn names_in(&self, node: &MapNode) -> impl Iterator<Item = &MapName> {
         let (start, end) = (node.start, node.end);
-        (self.files.iter())
-            .filter(move |file| file.path == node.file)
-            .flat_map(|file| &file.names)
-            .filter(move |name| !name.declares && name.start >= start && name.end <= end)
+        let names = (self.files.iter())
+            .find(|file| file.path == node.file)
+            .map_or_default(|file| file.names.as_slice());
+        let first = names.partition_point(|name| name.start < start);
+        (names.get(first..).into_iter().flatten())
+            .take_while(move |name| name.start < end)
+            .filter(move |name| !name.declares && name.end <= end)
     }
 
-    /// What each name in `node` means: a node by the name of its top node, else the path the language gives.
-    fn meant(&self, node: &MapNode) -> BTreeSet<String> {
+    /// What each name in `node` means, in order: a node by the name of its top node, else the path the language gives.
+    fn meant(&self, node: &MapNode) -> Vec<String> {
         (self.names_in(node))
             .filter_map(|name| match (&name.node, &name.std) {
                 (Some(key), _) => Some(self.top(self.node(key)?).name.clone()),
@@ -249,6 +284,13 @@ fn chain_start(text: &str, mut at: usize) -> usize {
         at -= word + 1;
     }
     at
+}
+
+/// Whether the words `chain` written before a name are a way to write the folder path `path`, such as `paint.` for `extra.colors.paint.`, and no other word before a dot, such as an input's.
+fn qualifies(path: &str, chain: &str) -> bool {
+    !chain.is_empty()
+        && (path.strip_suffix(chain))
+            .is_some_and(|before| before.is_empty() || before.ends_with('.'))
 }
 
 /// One `use` statement: its path and what it brings in braces.
@@ -352,8 +394,8 @@ struct Moving {
     texts: Vec<String>,
     /// Each path a `use` line brings from, whether in braces, and what.
     uses: BTreeMap<(String, bool), BTreeSet<String>>,
-    /// What each moved node's names mean, by the key of the node in the space.
-    meant: BTreeMap<String, BTreeSet<String>>,
+    /// What each moved node's names mean, in order, by the key of the node in the space.
+    meant: BTreeMap<String, Vec<String>>,
     /// Each node of the space they name that is not moved.
     unnamed: BTreeSet<String>,
     /// Each import of the space they use that is not the target's own design.
@@ -373,27 +415,27 @@ impl Moving {
             .filter(|name| name.start >= node.start && name.end <= node.end)
             .collect();
         let own = format!("std.extra.{}.", going.own);
-        let mut cut: Vec<Range<usize>> = Vec::new();
-        // The first word of each name that stays as it is written.
+        // What each stretch of the text is written as in the target.
+        let mut edits: Vec<(Range<usize>, String)> = Vec::new();
+        // The first word of each name of the language or another import.
         let mut heads: BTreeSet<&str> = BTreeSet::new();
-        let mut meant = BTreeSet::new();
+        let mut meant = Vec::new();
         for name in written.iter().filter(|name| !name.declares) {
             let (start, end) = (name.start - node.start, name.end - node.start);
             let from = chain_start(original, start);
             // A member of a name already read, such as `color.red`.
-            let is_head = !written
-                .iter()
+            let is_head = !(written.iter())
                 .any(|other| other.start >= node.start + from && other.start < name.start);
-            let qualifier = (is_head && from < start).then_some(from..start);
-            let first = original
-                .get(from..end)
-                .and_then(|chain| chain.split('.').next());
+            let chain = original.get(from..start).unwrap_or_default();
             if let Some(key) = &name.node {
                 let Some(named) = map.node(key) else { continue };
                 let top = map.top(named);
                 if going.moved.contains(top.key.as_str()) {
-                    meant.insert(top.key.clone());
-                    cut.extend(qualifier);
+                    meant.push(top.key.clone());
+                    // A name written with its folder in the space is bare where it goes.
+                    if is_head && qualifies(&format!("{}.", folder_of(&top.file)), chain) {
+                        edits.push((from..start, String::new()));
+                    }
                 } else {
                     self.unnamed.insert(top.name.clone());
                 }
@@ -401,22 +443,31 @@ impl Moving {
             }
             let Some(path) = &name.std else { continue };
             if let Some(rest) = path.strip_prefix(&own) {
-                cut.extend(qualifier);
-                let Some(found) = target.longest(rest) else {
-                    meant.insert(rest.to_owned());
+                let found = target.longest(rest).map(|found| target.top(found));
+                meant.push(found.map_or_else(|| rest.to_owned(), |top| top.name.clone()));
+                if !is_head {
                     continue;
+                }
+                let folder = found.map_or_default(|top| folder_of(&top.file));
+                let space = match folder.as_str() {
+                    "" => format!("extra.{}.", going.own),
+                    folder => format!("extra.{}.{folder}.", going.own),
                 };
-                let top = target.top(found);
-                meant.insert(top.name.clone());
-                let folder = folder_of(&top.file);
-                // The top folder has no `use` line, and the design made says whether the bare name still means it.
-                if is_head && rest == top.name && !folder.is_empty() && folder != going.folder {
-                    let bare = rest.rsplit('.').next().unwrap_or(rest);
-                    (self.uses.entry((folder, true)).or_default()).insert(bare.to_owned());
+                // A name with its folder reads from anywhere in the project and clashes with none.
+                let qualifier = match folder.as_str() {
+                    "" => String::new(),
+                    folder if folder == going.folder => String::new(),
+                    folder => format!("{folder}."),
+                };
+                let names_top = found.is_some_and(|top| top.name == rest);
+                if qualifies(&space, chain) {
+                    edits.push((from..start, qualifier));
+                } else if chain.is_empty() && names_top {
+                    edits.push((start..start, qualifier));
                 }
                 continue;
             }
-            meant.insert(path.clone());
+            meant.push(path.clone());
             if let Some(alias) = (path.strip_prefix("std.extra."))
                 .and_then(|rest| rest.split('.').next())
                 .filter(|alias| going.others.contains(alias))
@@ -424,16 +475,18 @@ impl Moving {
                 self.imports.insert(alias.to_owned());
             }
             if is_head {
-                heads.extend(first);
+                let chain = original.get(from..end).unwrap_or_default();
+                heads.extend(chain.split('.').next());
             }
         }
         self.meant.insert(node.key.clone(), meant);
-        cut.sort_by_key(|range| range.start);
+        edits.sort_by_key(|(range, _)| range.start);
         let mut text = String::new();
         let mut from = 0;
-        for range in cut {
+        for (range, new) in edits {
             if range.start >= from {
                 text.push_str(original.get(from..range.start).unwrap_or_default());
+                text.push_str(&new);
                 from = range.end;
             }
         }
@@ -552,21 +605,33 @@ fn rebound(
         let Some(node) = after.top_named(new) else {
             continue;
         };
-        let meant: BTreeSet<String> = (moving.meant.get(key).into_iter().flatten())
+        let meant: Vec<String> = (moving.meant.get(key).into_iter().flatten())
             .map(|one| renamed.get(one).unwrap_or(one).clone())
             .collect();
         let now = after.meant(node);
         if now != meant {
-            let other: Vec<&String> = now.symmetric_difference(&meant).collect();
-            found.push(format!(
-                "{new} ({})",
-                other.into_iter().cloned().collect::<Vec<_>>().join(", ")
-            ));
+            let first = (meant.iter().map(Some).chain([None]))
+                .zip(now.iter().map(Some).chain([None]))
+                .find(|(was, is)| was != is);
+            let (was, is) = first.unwrap_or_default();
+            let word = |one: Option<&String>| one.map_or("nothing", String::as_str).to_owned();
+            found.push(format!("{new} ({} for {})", word(is), word(was)));
         }
     }
+    // Each node the project held, by its name, since a node with no row has another key in each reading.
     for node in &before.nodes {
-        let kept = after.node(&node.key);
-        if kept.is_some_and(|kept| !before.meant(node).is_subset(&after.meant(kept))) {
+        if before.top(node).key != node.key || node.kind == "section" {
+            continue;
+        }
+        let Some(kept) = after.top_named(&node.name) else {
+            continue;
+        };
+        if kept.file != node.file {
+            continue;
+        }
+        let mut now = after.meant(kept).into_iter();
+        let kept_all = (before.meant(node).iter()).all(|was| now.any(|is| is == *was));
+        if !kept_all {
             found.push(node.name.clone());
         }
     }
@@ -596,7 +661,7 @@ fn moved(map: &Map, renamed: &BTreeMap<String, String>, after: &Map) -> Vec<Move
         let Some(top) = after.top_named(new) else {
             continue;
         };
-        for (was, is) in map.under(key).into_iter().zip(after.under(&top.key)) {
+        for (was, is) in map.under(key).zip(after.under(&top.key)) {
             let (Ok(was), Ok(key)) = (was.key.parse::<NodeKey>(), is.key.parse::<NodeKey>()) else {
                 continue;
             };

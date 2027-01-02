@@ -17,7 +17,7 @@
 //! binary runs through `fair-os`, to its caller's bound, only where git acts
 //! on a working tree: a land's two-way checkout, a worktree made, reset or
 //! removed, a switch, a check checkout written from a tree, and a checkout's
-//! files as they stand.
+//! files as they stand, and where it fills a folder its caller has just made.
 //!
 //! A failure is a [`GitError`], whose `Fails::failure` says whose
 //! failure it is. A ref that did not hold what its move expected fails the

@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use fair_base::{BranchName, CommitId, RepoPath};
 use fair_form::{Fault, Format, Raw};
 
+use crate::form::GitText;
 use crate::run::run_in;
 use crate::store::{failed, gix_id};
 use crate::{Cause, Git, GitCaller, GitError, RefName};
@@ -16,7 +17,7 @@ use crate::{Cause, Git, GitCaller, GitError, RefName};
 pub struct Landed {
     /// The git directory every checkout of it shares.
     pub store: PathBuf,
-    /// Origin's address, or where it has no origin the path of its main checkout.
+    /// Origin's address, a relative path read from the main checkout, or where it has no origin that checkout's path.
     pub address: String,
     /// The commit origin's HEAD names, else the tip of its default branch, origin's copy before the local one.
     pub commit: CommitId,
@@ -35,20 +36,9 @@ impl Landed {
     }
 }
 
-/// A value of git's config as text, such as an address or a path.
-struct Value(String);
-
-impl Format for Value {
-    type Fault = Fault;
-
-    fn read(raw: Raw<'_>) -> Result<Value, Fault> {
-        Ok(Value(raw.text()?.to_owned()))
-    }
-}
-
 /// The text `bytes` spell, where they are text.
 fn text_of(bytes: &[u8]) -> Option<String> {
-    Value::read_bytes(bytes).ok().map(|Value(text)| text)
+    GitText::read_bytes(bytes).ok().map(|GitText(text)| text)
 }
 
 /// The first object directory a repository's alternates file names.
