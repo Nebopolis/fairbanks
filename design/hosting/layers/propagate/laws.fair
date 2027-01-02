@@ -185,7 +185,7 @@ rule r_a_kind_of_row_is_declared_once must then ∀ k ∈ engine_kinds · layers
 section which_rows_who_may_close
 
 rule r_only_what_a_check_found_is_checked_again must then (
-  ∀ k ∈ engine_kinds · k.rechecked ⇔ k ∈ { design_found, cascade_dropped }
+  ∀ k ∈ engine_kinds · k.rechecked ⇔ k ∈ { design_found, cascade_dropped, left_out_edit }
 )
 rule r_a_worker_judges_only_reports_and_imports must then (
   ∀ k ∈ engine_kinds

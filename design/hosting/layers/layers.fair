@@ -270,6 +270,7 @@ record Revision { in_use: InUse, at: ProjectAt, found: Found }
   op works_on(self, key: NodeKey) → bool = (
     ∃ d ∈ design_of(self.at).deliverables · d.key = key ∧ self.in_use.works_on(d)
   )
+  op runs_project_checks(self) → bool = ∃ stage ∈ self.stages() · stage.layer.facts().runs_checks
   op leaves(self, path: RepoPath) → bool = (
     ∃ d ∈ design_of(self.at).deliverables · ¬ self.in_use.works_on(d) ∧ entry_covers(d.entry, path)
   )

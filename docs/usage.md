@@ -76,7 +76,7 @@ Run it with `fairbanks check test`. Words after the name are added to its comman
 
 `fairbanks checks` lists the name of each check, then a tab and the command it runs. Besides `design` and the checks a project declares, the list holds a docs check and a doctest check of each Cargo package the design ships, such as `cargo_doc_zhes04n6`. The docs check builds the pages of that package alone. It fails on a warning, and on a link in the docs that leads nowhere.
 
-A host runs every check in the list before its job settles. A host [limited to some deliverables](#choose-what-a-host-works-on) runs only theirs. Run them in your CI too, so that a host never starts work on a fault that `main` already has.
+A host runs every check in the list before its job settles. A host [limited to some deliverables](#choose-what-a-host-works-on) runs only some. Run them in your CI too, so that a host never starts work on a fault that `main` already has.
 
 ### Check options
 
@@ -389,7 +389,9 @@ For example, `--deliverables design,page` works on the design and the documents 
 - A word that names nothing is refused at the start.
 - The job keeps its choice until it finishes. A later start that names none takes it. A start that names another set is refused.
 - What the host leaves out keeps its outputs and its record. The next host that has it still owes the work.
-- The host settles on the design check and on the declared checks of its deliverables. Its design check reads the findings of those alone and says so.
+- The host settles on the design check and on the declared checks of its deliverables. It also runs the checks that belong to no deliverable when it works on one whose work runs checks, such as `code`. Its design check reads the findings of its deliverables alone and says so.
+- A hand edit of a carried output it leaves out is recorded as a `left-out-edit` row. The next host that works on that output takes the edit.
+- A word that a rename leaves naming nothing fails the design check. Finish the job and start it with the new word.
 - An edit of a file that none of its deliverables writes or watches needs no reader, unless it changes what the design says.
 
 ## Exit codes

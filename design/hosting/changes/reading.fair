@@ -244,6 +244,14 @@ record HandEditSeen {
   asks_nothing: bool
 }
 
+fn owes_a_left_out_edit(edit: HandEditSeen, left_out: bool) → bool = (
+  ¬ edit.has_a_writer ∧ edit.was_carried ∧ left_out
+)
+  rule an_edit_of_what_was_carried_and_is_left_out_is_recorded must when (
+    ¬ edit.has_a_writer ∧ edit.was_carried ∧ left_out
+  ) then result
+  rule an_edit_of_what_the_host_works_on_opens_no_left_out_row must when edit.has_a_writer then ¬ result
+
 enum HandEditFate = nothing | written_again | kept { opens_row: bool } | carried_back
 
 fn hand_edit_fate(edit: HandEditSeen) → HandEditFate = (

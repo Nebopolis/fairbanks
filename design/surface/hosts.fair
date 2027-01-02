@@ -19,7 +19,7 @@ use workers.agent { SessionId }
 
 section hosts_a_session_holds
 
-enum Hosting = serving { paused: bool, mode: HostMode } | joined
+enum Hosting = serving { paused: bool, mode: HostMode, deliverables: Active? } | joined
 record Hold { how: Hosting, after: EventId? }
 type Held = map[Resolved, Hold]
 
