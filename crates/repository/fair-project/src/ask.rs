@@ -46,8 +46,13 @@ impl ProjectAt<'_> {
         Ok((ties.of_node(key))
             .filter_map(|row| {
                 let (_, link) = row.tie().node_link()?;
+                let path = row.tie().file().and_then(|file| self.file_path(file));
                 Some(Fact {
                     link: link.clone(),
+                    place: path.map(|path| match line_of(&row) {
+                        Some(at) => format!("{path}:{at}"),
+                        None => path.to_string(),
+                    }),
                     facts: row.facts()?,
                 })
             })
@@ -239,10 +244,14 @@ fn stage_word(stage: TraceStage) -> &'static str {
     }
 }
 
-/// What a row's code states, on one line: its link and what the code states.
+/// What a row's code states, on one line: its link, where its code is and what the code states.
 impl fmt::Display for Fact {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}: {}", self.link, self.facts)
+        write!(f, "{}", self.link)?;
+        if let Some(place) = &self.place {
+            write!(f, " ({place})")?;
+        }
+        write!(f, ": {}", self.facts)
     }
 }
 

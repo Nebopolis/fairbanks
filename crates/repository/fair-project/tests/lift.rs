@@ -353,10 +353,10 @@ fn the_ties_views_show_the_line_of_each_item_a_row_names() {
     assert!(step("line 4", "src/jobs.py Job.run"), "{trace}");
     assert!(step("line 1", "src/lib.rs open"), "{trace}");
 
-    // A standing item of a Python file states its name and line, never "the file".
+    // A standing item of a Python file states its name and line, never "the file", and the path to open.
     let facts = ask(&format!(r#"{{"op":"facts","node":"{node}"}}"#));
     assert!(
-        facts.contains("src/jobs.py Job.run: item Job.run at line 4"),
+        facts.contains("src/jobs.py Job.run (app/src/jobs.py:4): item Job.run at line 4"),
         "{facts}"
     );
 }

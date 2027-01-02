@@ -234,6 +234,12 @@ fn held_files(repo: Repo, tree: TreeId?) → TreeFiles = (
   match tree_files(repo, tree) | Result.ok { value = @files } → files | Result.err { etc } → {}
 )
 
+fn worktree_files(repo: Repo, tree: TreeId?) → TreeFiles = (
+  match tree
+  | none → {}
+  | @t → (match lookup(repo.linked_files, t) | none → held_files(repo, t) | @files → files)
+)
+
 fn dir_within(outer: RepoDir, inner: RepoDir) → bool = (
   match outer.steps
   | none → true

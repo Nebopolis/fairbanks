@@ -269,7 +269,7 @@ A host never works on a default branch. These count as default: the branch `orig
 
 In a project that fairbanks carries in full, an edit of its design becomes code and documents by itself. Put thinking that should ship nothing in a [scratch space](usage.md#scratch-spaces) beside it. `fairbanks scratch new idea ~/code/app` makes a design project of its own that imports the project's design and holds its code at `code/app`.
 
-The check gives it feedback as it gives any design, and a host runs on it as on any project, except that a worker's worktree holds no file of `code/app`. No layer writes code from it.
+The check gives it feedback as it gives any design, and a host runs on it as on any project. No layer writes code from it.
 
 Nothing moves into the project by itself. `fairbanks scratch promote` says what taking named nodes would do, and takes them with `--write`.
 

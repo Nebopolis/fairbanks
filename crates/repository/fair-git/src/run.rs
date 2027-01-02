@@ -81,17 +81,8 @@ impl Repo<'_> {
 
     /// What `run` prints whole, carrying the caller's mark, to the caller's bound.
     pub(crate) fn run_as(&self, run: GitRun<'_>) -> Result<Emitted, GitError> {
-        let GitRun {
-            dir,
-            args: given,
-            index,
-            stdin,
-        } = run;
         let caller = &self.git().caller;
-        let mut command = command_in(dir, caller);
-        if let Some(index) = index {
-            command.env("GIT_INDEX_FILE", index);
-        }
+        let mut command = command_of(&run, caller);
         // Its alternates file names the store, so the run reads both, and git packs no file there however large, since the move reads loose objects.
         if let Some(own) = self.own_dir() {
             command
@@ -99,12 +90,7 @@ impl Repo<'_> {
                 .arg(format!("core.bigFileThreshold={}", usize::MAX))
                 .env("GIT_OBJECT_DIRECTORY", own);
         }
-        command.args(&given);
-        let mut bounded = Run::new(command, caller.bound);
-        if let Some(input) = stdin {
-            bounded = bounded.stdin(input)?;
-        }
-        ended(bounded, &given)
+        finish(command, run, caller)
     }
 }
 
@@ -123,15 +109,38 @@ fn command_in(dir: &Path, caller: &GitCaller) -> Command {
     command
 }
 
+/// [`command_in`] for `run`, on its index, its arguments not yet given.
+fn command_of(run: &GitRun<'_>, caller: &GitCaller) -> Command {
+    let mut command = command_in(run.dir, caller);
+    if let Some(index) = run.index {
+        command.env("GIT_INDEX_FILE", index);
+    }
+    command
+}
+
+/// What `command`, given the arguments and the input of `run`, prints whole.
+fn finish(mut command: Command, run: GitRun<'_>, caller: &GitCaller) -> Result<Emitted, GitError> {
+    let GitRun { args, stdin, .. } = run;
+    command.args(&args);
+    let mut bounded = Run::new(command, caller.bound);
+    if let Some(input) = stdin {
+        bounded = bounded.stdin(input)?;
+    }
+    ended(bounded, &args)
+}
+
+/// What `run` prints whole, of another repository than the caller's, whose objects are its own.
+pub(crate) fn run_beside(run: GitRun<'_>, caller: &GitCaller) -> Result<Emitted, GitError> {
+    finish(command_of(&run, caller), run, caller)
+}
+
 /// What git with `args` prints whole, run in `dir`, which need be no checkout.
 pub(crate) fn run_in<A: AsRef<OsStr> + ?Sized>(
     dir: &Path,
     caller: &GitCaller,
     args: &[&A],
 ) -> Result<Emitted, GitError> {
-    let mut command = command_in(dir, caller);
-    command.args(args.iter().map(AsRef::as_ref));
-    ended(Run::new(command, caller.bound), args)
+    run_beside(GitRun::new(dir, args), caller)
 }
 
 /// What `run`, git with `args`, prints whole.

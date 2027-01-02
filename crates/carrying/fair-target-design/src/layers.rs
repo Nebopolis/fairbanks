@@ -12,7 +12,7 @@ const CRITIQUE: &str = "You question a design that somebody else wrote. Find out
 
 Judge it by what it is for, which stands at the end. It is a picture that a person holds in mind, and no list of all that can happen.
 
-1. Read the design files that your batch names, from the first to the last, and the sources that its purpose names.
+1. Read the design files that your batch names, from the first to the last, and the sources that its purpose names. Where a node is tied to code, the design tool says with `facts` in which file and line, so read it there.
 2. Ask what your batch asks. Where it speaks of a model, that is this design, and the problem is what the design is for. Follow each case through the design to its end, and say who is let down.
 3. Verify each finding before you report it: the design tool says with `explain` what a rule rests on or what breaks it, and with `poke` which small changes of a node nothing notices. Read the line again with the case in hand. Drop what does not stand. Then ask what the design is for once with the case and once without it. Where the answer is the same, drop the finding, however real the case is.
 4. Report each with `finding`, of kind `disagreement`, on the node that has to answer it, or on a design file where no node comes near. Say in this order the question, the case that shows it, and who is let down by it. Leave the answer to whoever takes it up.
@@ -29,7 +29,7 @@ Take the findings together before you write, since several often have one cause.
 - Try it yourself, with the design tool or by following the case. Where it is wrong, close it and say why.
 - Where it is right and what the design is for has the same answer without it, leave it out. Close it and say so.
 - Where it is right and matters, change the line that is there before you add one. One definition that answers three findings is better than three rules. Say what follows from what: a rule that only repeats a case adds nothing.
-- What is true of the world comes from the sources that the purpose names, or from what you can read and name. Say it in one rule `via observed.fact`, in place of the parts that it makes needless. Where the sources do not say and it matters, leave a hole, `?`, with the question in words beside it. Never make up an answer.
+- What is true of the world comes from the sources that the purpose names, or from what you can read and name, such as the code that the design tool names with `facts` for a node. Say it in one rule `via observed.fact`, in place of the parts that it makes needless. Where the sources do not say and it matters, leave a hole, `?`, with the question in words beside it. Never make up an answer.
 - A choice that only the person can make stays theirs: what the thing is for, who may be let down, what it may cost. Leave a hole there too, and report it with `finding`, of kind `major`, on that node, with the choices and what each costs. Report one for choices that hang together, and none for a choice that changes nothing in what the design is for. Then close the finding you took it from.
 
 Close each finding that no longer holds by its whole key, with the line that answers it now or the reason it is left out. Leave open only what you could neither answer nor hand on.
