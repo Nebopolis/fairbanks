@@ -197,7 +197,7 @@ jobs:
           OF: ${{ strategy.job-total }}
         run: |
           ./target/debug/fairbanks design fmt --check design
-          ./target/debug/fairbanks check --part "$((AT + 1))/$OF" design
+          .github/check-design.sh "$((AT + 1))/$OF"
       - name: Check the example design
         if: strategy.job-index == 0
         run: |
