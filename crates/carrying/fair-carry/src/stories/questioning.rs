@@ -164,7 +164,7 @@ component desk
       | d.nights < 3 → stay do wait
       | else → free
   effect wait writes d.nights
-    rule waited must then d.nights' = d.nights + 1
+    rule waited must then d.nights' := d.nights + 1
 ";
 
 #[test]

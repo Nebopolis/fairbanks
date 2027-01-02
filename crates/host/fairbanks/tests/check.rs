@@ -499,7 +499,7 @@ fn a_check_of_one_place_finds_what_the_whole_one_does_there_and_decides_no_goal_
     write(
         dir.path(),
         "design/lone/lone.fair",
-        "# fair\nconst few: int = 2\nrule r_few must then few = 2\n",
+        "# fair\nfn triple(n: int) → int = n + n + n\nrule r_few must then ∀ n ∈ int · triple(n) = n + n + n\nrule r_few_double must then ∀ n ∈ int · triple(n) + triple(n) = n + n + n + n + n + n\n",
     );
     write(
         dir.path(),

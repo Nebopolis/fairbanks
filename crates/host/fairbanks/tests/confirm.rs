@@ -366,7 +366,7 @@ component lamp
     lit on tap → dark
     rule r_lamp must then l = dark ∨ l = lit
   effect flip writes l
-    rule r_flip must then l' = l'
+    rule r_flip must then l' := lit
 "
         ),
     );

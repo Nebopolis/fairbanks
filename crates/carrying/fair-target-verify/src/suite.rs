@@ -2395,7 +2395,7 @@ tied_parts_new\tlanguage.ties.tied_parts\tTiedParts::new\tcrates/repository/fair
             "    via world.below\n",
             "var active: bool\n",
             "effect activate writes active\n",
-            "  rule r_sets_active must then active'\n",
+            "  rule r_sets_active must then active' := true\n",
             "rule r_advisory should then active \u{2228} \u{00ac} active\n",
             "rule r_fact must then active\n",
             "  via observed.fact { of = host, source = \"os\" }\n",

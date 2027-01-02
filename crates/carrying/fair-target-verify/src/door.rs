@@ -12,7 +12,7 @@ enum st = closed | open | locked
 enum ev = unlatch | shut | lock
 record door { state: st, bolted: bool = false }
 effect bolts writes bolted
-  rule r_bolts must then bolted'
+  rule r_bolts must then bolted' := true
 machine life over door.state on ev initial closed terminal locked otherwise refuse
   closed on unlatch → open
   open on shut → closed

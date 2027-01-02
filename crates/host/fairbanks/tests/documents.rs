@@ -1087,7 +1087,7 @@ fn the_doc_view_prints_the_outline_sections_a_land_writes() {
 const LAMPS_BREAK: &str = "# fair\nenum power = off | `on`\nenum press = flip\nrecord lamp { power: power, lit: bool }\nmachine lamps over lamp.power on press initial off otherwise refuse\n  off on flip → `on`\n  `on` on flip → off\n  rule lit_when_on must when power = `on` then lit\n";
 
 /// The same machine, whose step lights the lamp so its rule holds.
-const LAMPS_HOLD: &str = "# fair\nenum power = off | `on`\nenum press = flip\nrecord lamp { power: power, lit: bool }\nmachine lamps over lamp.power on press initial off otherwise refuse\n  off on flip → `on` do light\n  `on` on flip → off\n  rule lit_when_on must when power = `on` then lit\neffect light writes lit\n  rule lights must then lit'\n";
+const LAMPS_HOLD: &str = "# fair\nenum power = off | `on`\nenum press = flip\nrecord lamp { power: power, lit: bool }\nmachine lamps over lamp.power on press initial off otherwise refuse\n  off on flip → `on` do light\n  `on` on flip → off\n  rule lit_when_on must when power = `on` then lit\neffect light writes lit\n  rule lights must then lit' := true\n";
 
 /// The finding line the broken rule gives.
 const BREAKS: &str = "error[steps.breaks]";
