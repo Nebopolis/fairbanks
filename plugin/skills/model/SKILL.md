@@ -515,7 +515,7 @@ An undecided rule is a warning, so the check fails. `design explain` shows the r
 |---|---|---|
 | `not asked, as it rests on an error` | an earlier error | fix that error |
 | `the solver found values that break it, and evaluation with them shows it holds` | evaluation cannot list a type: `∃` or `count` over `int`, `ratio`, `text`, a record, a list or set type; some `∀` with `∃` inside | draw from what is listed: `∃ n ∈ 0 .. 100 · ...`, or `const samples: list[loan] = [...]` and `∃ l ∈ samples`. Enums and declared consts are listed |
-| the same, on steps and rules that have nothing to do with each other, in a folder with a machine | a function with no body and no `∈`, which may then read every place, so each machine holds every rule that reads it | say that it depends on its parameters alone: `fn open_at(p: path) → bool ∈ bool` |
+| the same, on steps and rules that have nothing to do with each other, in a folder with a machine | a function with no body and no `∈`, which may then read every place, so each machine holds every rule that reads it | say that it depends on its parameters alone: `fn open_at(p: paths.path) → bool ∈ bool` |
 | `a number out of the range the check computes` | a huge range, such as `∀ x ∈ 0 .. 3000000 · x × x ≥ x`, or a range that ends at a hole up to 100000 | shrink the range or the hole's bounds |
 | `the limit on members a set is given by name` | a set with too many possible members, `? where result ⊆ 0 .. 100000` | bound it tightly, `⊆ 0 .. 5` |
 | `types.undecided ... a product of two unknowns` | `days × rate(x) ≥ cap` under a refined result | multiply by a constant in each case: `\| adult, _ → days × 20` |
