@@ -507,7 +507,7 @@ fn a_fork_whose_design_does_not_read_is_no_base() {
     let reads = [("design/project.fair", "# fair 1.0\n")];
     commit(dir.path(), &reads, "A design that reads");
     let folder = Folder::read(&dir.path().join("design"), &opening()).unwrap();
-    let why = folder.fork_base(&opening()).unwrap().unwrap_err();
+    let why = folder.fork_before(&opening()).unwrap().err().unwrap();
     assert!(
         (why.to_string()).starts_with("the design at the fork does not read: "),
         "{why}"
@@ -534,9 +534,9 @@ fn a_hostless_open_of_a_tooled_checkout_and_a_read_through_a_worktree_write_noth
     assert_eq!(stored(dir.path()), before);
     drop(repo);
     let folder = crate::Folder::read(&dir.path().join("design"), &opening()).unwrap();
-    let base = folder.fork_base(&opening()).unwrap();
+    let base = folder.fork_before(&opening()).unwrap();
     assert_eq!(
-        base.unwrap_err().to_string(),
+        base.err().unwrap().to_string(),
         "no tooled job has started in this checkout"
     );
 
@@ -1867,6 +1867,51 @@ fn shape_with_no_scope_reads_the_whole_design_and_diff_review_and_trace_answer()
             .contains("edited record a.first: record first { x: text } ⇒ record first { x: int }"),
         "{review}"
     );
+}
+
+#[test]
+fn a_poke_lists_what_nothing_notices_of_a_part_or_of_an_edit() {
+    let top = fair_os::Scratch::new().unwrap();
+    let held = "# fair\nfn held(n: int) → int = n + 1\n  rule adds must then result > n\n";
+    write(
+        top.path(),
+        &[
+            (
+                "design/a/a.fair",
+                "# fair\nfn loose(n: int) → bool = n ≥ 7\n",
+            ),
+            ("design/b/b.fair", held),
+            ("before/b/b.fair", held),
+        ],
+    );
+    let open = opening();
+    let folder = Folder::read(&top.path().join("design"), &open).unwrap();
+    let said = |call: &str| -> (bool, String) {
+        let fair_form::Json(call) = fair_form::Json::read_bytes(call.as_bytes()).unwrap();
+        let said = folder.answer(&open, &call, false, &NoOutlines).unwrap();
+        (said.ok(), said.to_string())
+    };
+
+    let (ok, loose) = said(r#"{"op":"poke","scope":"a"}"#);
+    assert!(ok && loose.contains("a.loose"), "{loose}");
+    assert!(!loose.contains("b.held"), "{loose}");
+
+    let base = top.path().join("before").display().to_string();
+    let (ok, edit) = said(&format!(
+        r#"{{"op":"poke","changed":true,"base":"{base}"}}"#
+    ));
+    assert!(ok && edit.contains("a.loose"), "{edit}");
+
+    let (ok, both) = said(r#"{"op":"poke","scope":"a","changed":true}"#);
+    assert!(!ok && both.contains("not both"), "{both}");
+    let (ok, none) = said(r#"{"op":"poke","scope":"c"}"#);
+    assert!(!ok && none.contains("`c` is no"), "{none}");
+
+    write(top.path(), &[("design/c/c.fair", "# fair\nfn broken(\n")]);
+    let folder = Folder::read(&top.path().join("design"), &open).unwrap();
+    let whole = fair_form::Json::read_bytes(br#"{"op":"poke"}"#).unwrap().0;
+    let said = folder.answer(&open, &whole, false, &NoOutlines).unwrap();
+    assert!(!said.ok() && said.to_string().contains("c.fair"), "{said}");
 }
 
 #[test]

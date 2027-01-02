@@ -482,22 +482,6 @@ pub(crate) enum DesignOp {
         #[arg(long, requires = "deliverable")]
         against: Option<PathBuf>,
     },
-    /// Make each small change of a design in turn, and list those that no rule or type notices.
-    ///
-    /// Nothing the design claims rests on what such a change changes. Rules and attributes are not
-    /// changed.
-    Poke {
-        /// The project's design folder.
-        dir: PathBuf,
-        /// The folder or node to change (`.` for the whole design).
-        scope: Option<String>,
-        /// Only what the edit of the design left unnoticed: its nodes and those a changed rule reads.
-        #[arg(long, conflicts_with = "scope")]
-        changed: bool,
-        /// The design folder before the edit; where the branch forked by default.
-        #[arg(long, requires = "changed")]
-        base: Option<PathBuf>,
-    },
     /// Read a design from its entrypoints down, one layer at a time.
     ///
     /// A folder prints its nodes by layer: first the entrypoints, then what each layer reads. A
