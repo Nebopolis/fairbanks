@@ -81,12 +81,14 @@ impl Active {
             || own_name(design, deliverable).is_some_and(|name| self.0.contains(&name))
     }
 
-    /// The first word that names no deliverable of `design`, by its kind or by its own name; none where a file of the design does not read, which may hold what a word names.
+    /// The first word that names no deliverable of `design`, by its kind or by its own name; none where a file of the design does not read, which may hold what a word names. A line with no row yet declares its deliverable too, since a host gives it one.
     #[must_use]
     pub fn unnamed(&self, design: &Design) -> Option<Unnamed> {
         if !design.unread().is_empty() {
             return None;
         }
+        let keyed = design.keyed_whole(None).ok().flatten();
+        let design = keyed.as_ref().unwrap_or(design);
         let kinds: BTreeSet<String> = (design.deliverables().iter())
             .map(|deliverable| deliverable.kind.word().to_string())
             .collect();

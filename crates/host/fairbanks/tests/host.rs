@@ -11328,6 +11328,29 @@ fn a_limited_host_reads_an_edit_of_what_it_leaves_out_with_no_reader() {
     );
 }
 
+/// A host writes the rows that a committed design lacks, so a start reads its words as the design will stand.
+#[test]
+fn a_start_takes_a_deliverable_whose_line_has_no_row_yet() {
+    let repo = Repo::new("newline");
+    repo.write("design/notes/pub.fair", &notes("notes"));
+    let line =
+        "# fair\nvia deliver.design { path = \"..\", about = \"Notes that somebody keeps.\" }\n";
+    common::write(&repo.path().join("design/asked.fair"), line);
+    repo.git(&["add", "--all"]);
+    repo.git(&["commit", "--quiet", "-m", "Have the design questioned"]);
+
+    let host = common::in_session_on(repo.path(), given(), &["design"]).unwrap();
+    let ask = common::ask(r#"{"layers":["critique"]}"#).unwrap();
+    host.run(&Caller::default(), calls::RunCarry { ask })
+        .unwrap();
+    let next = host.step(calls::Step {}).unwrap().next;
+    let NextStep::Task { brief, .. } = next else {
+        panic!("a reader questions the design: {next:?}");
+    };
+    let brief = common::heard(&brief);
+    assert!(brief.contains("Notes that somebody keeps."), "{brief}");
+}
+
 #[test]
 fn a_start_refuses_a_word_that_names_nothing_and_a_job_keeps_the_deliverables_it_ran_on() {
     let repo = Repo::new("refusedwords");
