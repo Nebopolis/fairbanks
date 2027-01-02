@@ -18,7 +18,7 @@ use crate::layout::{Home, Layout, candidates};
 use crate::plan::{Plan, calls_through, package_dir};
 use crate::traits::op_names;
 use crate::types::{Gives, OutsideUses, Scalar, TypeAt, core_name, std_path_type};
-use crate::writer::{BELOW_MODULE, Writer, WrittenEffect, unused, word};
+use crate::writer::{StdModule, Writer, WrittenEffect, unused, word};
 use crate::{LeftOut, LiftError, LiftKinds, LiftReach, LiftScope, Lifted};
 
 /// The lift of one scope: what it reads, where its nodes go, and the one
@@ -75,7 +75,7 @@ fn marked<T>(
         .collect();
     let (holder, marks) = wire_marks(&named);
     let any = holder.is_some() || marks.iter().any(Option::is_some);
-    if any && writer.use_wire(file) {
+    if any && writer.use_std(file, StdModule::Wire) {
         let members = (made.into_iter().zip(marks))
             .map(|((name, member), via)| (name, member, via))
             .collect();
@@ -731,7 +731,7 @@ fn shown_fields(fields: &[FieldShape], all: bool) -> Vec<(String, Name, &FieldSh
     let shown = |field: &FieldShape| all || field.is_public;
     let mut taken = BTreeSet::new();
     if !fields.iter().all(shown) {
-        taken.insert(BELOW_MODULE.clone());
+        taken.insert(StdModule::World.name());
     }
     (fields.iter().enumerate())
         .filter(|(_, field)| shown(field))

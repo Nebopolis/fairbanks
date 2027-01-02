@@ -19,7 +19,7 @@ use crate::heads::qualified;
 use crate::layout::{Home, outside_folder};
 use crate::lifting::Lifting;
 use crate::plan::package_dir;
-use crate::writer::{PATHS_MODULE, WriteAt};
+use crate::writer::{StdModule, WriteAt};
 
 /// Where a type is written: the node it stands in, the folder and file of
 /// that node, and the slot's name, which names a type the lift writes for
@@ -76,7 +76,7 @@ pub(crate) fn core_name(name: Name) -> NodePath {
 /// The `std.paths.path` type, as a file importing `std.paths` names it.
 pub(crate) fn std_path_type() -> MadeType {
     MadeType::named(NodePath::under(
-        [PATHS_MODULE.clone()],
+        [StdModule::Paths.name()],
         fair_base::fixed!(Name, "path"),
     ))
 }
@@ -402,7 +402,7 @@ impl Lifting<'_> {
         let (made, is_result) = match own {
             Some(RustOwn::Core(scalar)) => (scalar.made(), false),
             Some(RustOwn::Path) => {
-                let made = if self.writer.use_paths(&place.node.file) {
+                let made = if self.writer.use_std(&place.node.file, StdModule::Paths) {
                     std_path_type()
                 } else {
                     self.outside_type(krate, words, args, place)
