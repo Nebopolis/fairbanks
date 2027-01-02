@@ -1,0 +1,39 @@
+# fair
+use std.cli
+
+section scratch_spaces
+
+pub enum ScratchOp =
+  | new {
+    name: text via cli.positional,
+    checkouts: list[path] via cli.positional,
+    about: text?,
+    into: path?
+  }
+  | list { json: bool }
+  | promote {
+    nodes: list[text] via cli.positional,
+    into: path,
+    file: text,
+    dir: path = ".",
+    write: bool
+  }
+
+pub fn kept_in(data_home: path?, absolute: bool, home: path?) → path? = (
+  match (data_home, absolute)
+  | (@at, true) when at ≠ none → join_path(at, "fairbanks/scratch")
+  | _ → (
+    match home | none → none | @at → join_path(join_path(at, ".local/share"), "fairbanks/scratch")
+  )
+)
+  rule a_data_folder_that_is_no_absolute_path_is_passed_over must then (
+    ∀ data ∈ path? · ∀ home ∈ path? · kept_in(data, false, home) = kept_in(none, false, home)
+  )
+
+pub fn scratch_passes(asked: ScratchOp, stands: bool) → bool = (
+  match asked | ScratchOp.promote { etc } → stands | _ → true
+)
+  rule only_a_promote_that_adds_an_error_fails must then (
+    ∀ asked ∈ ScratchOp
+    · ∀ stands ∈ bool · ¬ scratch_passes(asked, stands) ⇒ ¬ stands ∧ asked is promote
+  )

@@ -1,6 +1,6 @@
 ---
 name: model
-description: Think a problem through in a small .fair model that shows how the parts of a system act on each other, and settle the change there before touching the code. Use for a fault, a design question or a change whose effects are not obvious, to rework a design folder that checks clean and still says little, and to start a fairbanks host whose workers question a model and build on it.
+description: Think a problem through in a small .fair model that shows how the parts of a system act on each other, and settle there what should hold. It investigates code and links to it, and writes none. Use for a fault, a design question, a change whose effects are not obvious, or a chain of reasoning to plan or to check, also across several codebases, to rework a design folder that checks clean and still says little, and to start a fairbanks host whose workers question a model and build on it.
 hooks:
   PreToolUse:
     - matcher: "Read|Bash|Grep|Edit|Write|Agent"
@@ -26,6 +26,8 @@ It is much simpler than the code. It leaves out everything that changes no answe
 
 It is not a description. A table of which kind of thing gets which treatment only gives back what you wrote into it, so nobody can ask it anything.
 
+Nothing here writes code. You investigate, link what you state to the code it is about, and settle what should hold. All of it happens in a scratch space, which ships nothing. To take what you settled into the design of a project is a step of its own, which you take on purpose: where fairbanks carries the project, an edit of its design becomes code and documents by itself.
+
 ## What says something
 
 A model speaks by what it does and by how its parts connect. A name says nothing:
@@ -41,15 +43,29 @@ The agents named below, such as `fairbanks:expert`, are files in `../../agents`,
 
 The model is where the thinking happens, so it comes before the answer. Start it from the question alone, before you read any code: who takes part, what each knows, what passes between them, and what the one who was let down counted on. Guess what you do not know. Then make the trouble happen in the model.
 
-Leave reading the code to somebody else. The `fairbanks:expert` agent reads it for you, and you keep your mind on the model. Start it as soon as the first version of the model stands, with the problem, the path of the model and your guesses. Go on with the model while it reads. Continue the same agent each time, so that it keeps what it knows, and send it all the guesses of the moment in one message. When nothing is left to do until it answers, end your turn: its answer wakes you, and no reminder is needed. Name each as a move or a field: this part, on this event, does this.
+Leave reading the code to somebody else. The `fairbanks:expert` agent reads it for you, and you keep your mind on the model. Start it as soon as the first version of the model stands, with the problem, the path of the model and your guesses. Go on with the model while it reads. Continue the same agent each time, so that it keeps what it knows, and send it all the guesses of the moment in one message. When nothing is left to do until it answers, end your turn: its answer wakes you, and no reminder is needed. Where another agent started you, the end of your turn hands your work back, so wait with short sleeps instead. Name each as a move or a field: this part, on this event, does this.
 
 It answers with the lines that decide the guess and with every place in the code that changes the same thing. Go through that list each time. Each place is a move of the model. Where the model has none, add it, and ask what breaks. A place you leave out needs a reason you can say.
 
-You can open a few short pieces yourself. Beyond that the code stays closed to you until it is written, or until the person you work for says something new. The one who writes it reads what it needs. When you catch yourself working something out in your head, stop, and have the model work it out. A model written after you have understood everything is only a report.
+Tie what you state to what it is about as soon as an answer settles it: `fairbanks design tie design NODE code/NAME/FILE ITEM`, with the file and the item from the answer. A name such as `f1` tells a reader nothing, so the tie is how they find the code. A machine, effect, function or record that speaks of the code and has no tie is still a guess.
+
+You can open a few short pieces yourself. Beyond that the code stays closed to you while you have the model, or until the person you work for says something new. When you catch yourself working something out in your head, stop, and have the model work it out. A model written after you have understood everything is only a report.
 
 ## Start from the design
 
-The repository's `design/` holds what is known of the system: what its parts do and what somebody counts on, under real names, tied to the code and checked with each change. The model is scratch work beside it. It gets a folder of its own outside the repository and goes once the change is written: `DIR=$(mktemp -d)`, with the model in `DIR/design/` and the line `# fair 1.0` in `DIR/design/project.fair`. Check it with `fairbanks check -C DIR design`.
+The repository's `design/` holds what is known of the system: what its parts do and what somebody counts on, under real names, tied to the code and checked with each change. The model is beside it, in a scratch space of its own:
+
+```
+fairbanks scratch new lost-books ~/code/library --about "Readers complain that their book is gone. The model shows why, and what the desk has to be told."
+```
+
+The command says where the space lies, which is `DIR` below. `fairbanks scratch list` lists those that are there already, so look whether one is about your question. A space is a design project and a git repository:
+
+- `design/project.fair` has the deliverable of the model itself, `deliver.design`, which a host can question. Add a `deliver.page` when somebody wants to read the model as prose.
+- `code/library` is the codebase at its landed commit, as a submodule, so whoever opens the model finds the code that you read. `design/library/library.fair` names it as a code deliverable with `ties_only = true`. That lets you tie to the code, and lets nobody write there. For a commit that has not landed, run `git fetch CHECKOUT HEAD` in `code/library`, then `git checkout FETCH_HEAD`.
+- Where the codebase has a design, you can import it as it landed: `use extra.library.lending { loan, may_renew }` reads two `pub` nodes of its folder `lending`. A rule of yours over them is then proven of what the system really says. Import what your question rests on, and write anew what you want to change.
+
+Check the model with `fairbanks check -C DIR design`.
 
 1. **Read what the design says of your question**, before any code. `fairbanks design code_ties design FILE` names the nodes of a file.
 2. **Look for the promise.** Write down what the one who was let down counted on, and look for a rule of the design that says it.
@@ -59,6 +75,15 @@ The repository's `design/` holds what is known of the system: what its parts do 
 4. **Keep its rules.** Each one that speaks of your parts is a rule of your model too, in the model's own terms. An earlier trouble taught it. When your change breaks one, your change lets down somebody else: find one that keeps both. Drop a rule only when nobody counts on it any more, and never because it is in the way.
 
 With no design in the repository, start from the question alone.
+
+### Over several codebases
+
+A fault or a plan often lies between two codebases: one sends what the other does not expect. Put both into one model, with both checkouts named to `fairbanks scratch new`:
+
+- Each codebase is a folder of the model, `design/NAME/NAME.fair`, with its parts.
+- What passes between them is in a folder that imports both. Each side knows only what reached it.
+- Each codebase has a `fairbanks:expert` of its own, which gets the path of its checkout.
+- A promise that one side makes and the other counts on is one rule of the model. In the end the design of each codebase gets its half: the one that makes it as a rule, the one that counts on it as the contract of a function the outside gives, with `via fact` and the other side's rule as its source.
 
 ## Build it
 
@@ -133,33 +158,23 @@ Change the parts, not the rules: what a part remembers, what it is told, or what
 
 Then draw the line. Sort the ways to the trouble that the model found by their cause. Those that one change to one cause takes away belong to this change, also when nobody reported them. A way with another cause is a problem of its own, however near it lies. Leave it out, and put it at the top of your report with who is let down by it, so that it can be settled by itself. A change grows by one good reason at a time, and each costs whoever has to read it, test it and live with it.
 
-Then have the code written. You do not write it: your mind is full of how you got here, and that costs with every step. Give the `fairbanks:builder` agent the problem, the path of the model, what changes in plain words, each move the code has to make, the lines the expert named for it, and each way to the trouble, since each becomes a test. It starts with nothing but that, so leave out how you came to it, and leave nothing out that it needs. Let it work, and end your turn until it answers.
-
-It answers with the choices the model did not settle. Each is a question for the model: settle it there, and send the answer to the same agent. Then read the difference once, without the tests, against the moves of the model. Send what is wrong back to it. When the code turns out to work differently from the model, the model was wrong there: change it, and look at what else that changes. Show the change to the expert too: it names the places on its lists that the change leaves as they were.
+What you have then is a plan: each move that changes, the lines that the expert named for it, and each way to the trouble, since each becomes a test. Show it to the expert once more. It names the places on its lists that the plan leaves as they are, and where the code works differently from the model. There the model was wrong: change it, and look at what else that changes.
 
 ## Check the model before you trust it
 
 A passing check says that the model does not contradict itself. It does not say that the model is any good. Do these three before you settle a change with it, and again after you change it:
 
-1. `scripts/model-check DIR REPOSITORY`, in this skill's folder, where `DIR/design` holds the model: names that explain, tables that only give back an answer, rules that keep quiet when they break, parts that learn a thing at the moment someone else sends it, moves that decide on what only another part knows, parts that take one thing in, or stop waiting for it, on two events, promises that read what a part knows after the step, promises with the code's own exceptions in them, and whatever the prover still finds. When it fails, neither the model nor the change is settled, and the code waits.
-2. `fairbanks design poke DIR/design` makes each small change in turn and lists those that no rule or type notices. Name a node after it to ask about that node alone. Each is one of two things. Either somebody counts on that move and the model does not say so, and you add the rule. Or nobody does, and the line goes. Very often the missing rule is the other side of the one you have: you said who must be left alone, and not who must be caught.
-3. **Have it questioned.** Give the `fairbanks:questioner` agent the question you started from and the path of the model, and nothing else. It asks what the model cannot answer. Put each of its questions to the model. Where the model has no answer, it is missing a part, a hand-over or a field: add it.
+1. `scripts/model-check DIR REPOSITORY`, in this skill's folder, where `DIR/design` holds the model: names that explain, tables that only give back an answer, rules that keep quiet when they break, parts that learn a thing at the moment someone else sends it, moves that decide on what only another part knows, parts that take one thing in, or stop waiting for it, on two events, promises that read what a part knows after the step, promises with the code's own exceptions in them, and whatever the prover still finds. When it fails, neither the model nor the change is settled.
+2. Once the check passes, `fairbanks design poke DIR/design` makes each small change in turn and lists those that no rule or type notices. Name a node after it to ask about that node alone. Each is one of two things. Either somebody counts on that move and the model does not say so, and you add the rule. Or nobody does, and the line goes. Very often the missing rule is the other side of the one you have: you said who must be left alone, and not who must be caught.
+3. **Have it questioned.** Give the `fairbanks:questioner` agent the question you started from and the path of the model, and nothing else. It asks what the model cannot answer. Put each of its questions to the model. Where the model has no answer, it is missing a part, a hand-over or a field: add it. A questioner always has one more question. Stop when the answers of a round change no move and no promise.
 
-The model you settle the change with is seldom the one you had questioned first. Once you have read the code and the change holds, have that model questioned by a new `fairbanks:questioner`, and only then write the code. Tell it in one line each which parts of the code take over from which, so that it can see which of them the model leaves out.
+The model you settle the change with is seldom the one you had questioned first. Once you have read the code and the change holds, have that model questioned by a new `fairbanks:questioner`, and only then give it to the design. Tell it in one line each which parts of the code take over from which, so that it can see which of them the model leaves out.
 
 ## Have a host question it and build on it
 
 A fairbanks host has workers of its own question a design, change it for what they find, and question it again. Any agent can start one, and the agent that starts it takes it to its end: nobody has to be asked first or be there. Use it for a design that is the result itself, such as that of something not built yet, where you have no `fairbanks:questioner`, or when somebody asks for it. The workers do not know what you think. They see the design, what you say it is for, and the files beside it.
 
-1. **Give it a repository.** A host works on commits, so the folder is a git repository, on a branch that is not its default one:
-
-   ```
-   cd DIR
-   git init -b think
-   echo '/.fairbanks' > .gitignore
-   ```
-
-   Put what says how things really are into `DIR/sources`, such as the code files that matter, a log or a page of notes. A worker sees nothing outside `DIR`.
+1. **Give it what the workers need to see.** The host works on `DIR`, your scratch space, and no deliverable there ships anything, so nothing it does reaches the code. A worker sees nothing outside `DIR`. Of a tied item it sees the file, the name and the signature, and not the text. Put what says how things really are into `DIR/sources`, such as the code files that matter, a log or a page of notes.
 2. **Say what it is for**, in `DIR/design/project.fair`:
 
    ```
@@ -176,42 +191,60 @@ A fairbanks host has workers of its own question a design, change it for what th
 5. **Ask for the work.** Call `run` with `job` and one of these in `layers`:
    - `critique`: two workers question the design and change nothing. What they find stays open.
    - `build_on`: a worker changes the design for what is open, and new workers question what came of it. It ends when they find nothing, or after two changes.
-6. **See what came of it.** A round takes some minutes, so do something else in between. `status` says where the host stands: nothing runs any more when it is `settled` or `owing`. Each round is a commit, and `show` with the id `rows` gives what is open. Read each change as you would read a colleague's. Where it is wrong, correct the design and commit: the host goes on from your commit.
+6. **See what came of it.** A round takes some minutes. Where headhouse runs the host, end your turn after `run`: it sends your session a message once the host has nothing more to do without you. An agent that another one started gets no such message, and asks `status` from time to time. `status` says where the host stands: nothing runs any more when it is `settled` or `owing`. Each round is a commit, and `show` with the id `rows` gives what is open. Read each change as you would read a colleague's. Where it is wrong, correct the design and commit: the host goes on from your commit.
 7. **Settle the choices it leaves.** A finding of kind `major` is a choice that the workers left to you, and a question of the host is for you too, with `answer`. Take the answer from what you were asked to do, the sources and what the one who was let down counts on. When two answers fit equally well, take the one that is easiest to change later. Write it into the design where the hole `?` is, and commit. The host then offers to close the finding, with `decide`, which takes your reason. Ask for `build_on` again when the answer changes much. Leave a choice open only when a person kept it for themselves, or when it cannot be undone once it is built.
 8. **End it** with `finish`. The commits stay on the branch. Say in your report what you chose and why, so that somebody who sees it differently can say so.
 
-A design in a repository that has code is questioned in the same way: put the `via deliver.design` line in the folder of the design that it is for. It may cover a folder that a `deliver.code` names too. What `build_on` changes there is carried to the code after it lands, so use a worktree on a branch of its own.
-
 What the host finds is no proof. Run the three checks above on what it leaves.
 
-## Have the change broken
+### A host on the project's own design
 
-A model holds the promises you thought of. A promise that is wrong, or that nobody wrote down, passes every check there is. So when the code is written and its tests pass, give it to the `fairbanks:breaker` agent: the problem in the words of whoever reported it, and the diff. Say nothing of the model or of your reasons.
+A host on a project that fairbanks carries works on all its deliverables: it takes each edit of the design to the code, the tests and the documents. That is how such a project is worked on, and a model beside it helps you see what is going on and what an edit should say. Starting that host is no part of thinking, though, so start it for the work and not for a question.
 
-Each finding that holds is something your model lacks. Show it there first: a part that knows something else, a move that comes at another moment, or a promise that says the wrong thing. A finding with another cause goes to the top of your report, as above. For the rest, have the builder change the code, and have the difference broken once more. Leave out only what you can name, with who is let down by it, at the top of your report.
+`start` takes `deliverables`, which limits a host to those you name. Use it to have a project's own design questioned or extended while its code waits, on a branch of that project: `deliverables = ["design"]`. Without the tools, run `headhouse fairbanks ensure CHECKOUT --deliverables design`. The job keeps this choice until `finish`, also when a later start names none. What it leaves out is still there and still owed, so once you have finished it, a host without the limit takes that up from the same branch. Use it also in a project whose code no host should write yet.
+
+The project's design must declare that it is questioned and built on. When nothing in it does, `start` refuses the word `design` and names the deliverables that the design has. Add this at the top of `design/project.fair` on that branch:
+
+```
+via deliver.design {
+  path = "..",
+  about = "How the service takes, keeps and answers requests, for whoever changes it."
+}
+```
+
+Write `about` for this project, since each worker is told it. Then run `fairbanks design fmt design`, which gives the line its row in `design/meta/ids.tsv`, and commit both files before you start the host.
 
 ## Finished
 
-A model is finished when it shows the trouble, every other way to the same trouble, and a change after which none of them happens, and when the three checks and the breaker leave nothing open. Keep it small enough to hold in mind: a few machines on one or two pages.
+A model is finished when it shows the trouble, every other way to the same trouble, and a change after which none of them happens, and when the three checks leave nothing open. Keep it small enough to hold in mind: a few machines on one or two pages.
 
 ## Give the design what you learned
 
-The next one who has a question here starts from the design, so what the model taught goes there, and the model goes. Do this once the code is written, in the same change.
+The next one who has a question here starts from the design, so what the model taught belongs there. This is also how a change reaches the code: where fairbanks carries the project, its host writes what follows from your edit. So take this step on purpose, when your work is to change the system or to record how it is. When you were asked a question, answer it, say where the scratch space lies and what would go into the design, and stop there.
+
+`fairbanks scratch promote NODE… -C DIR --into CHECKOUT --file FILE` takes nodes of the space into the project's design as they stand, with their ties. Name with each node those of the space that it names. It first says what it would add, what the check would find and which outputs would follow, and changes nothing until you add `--write`. Use it for what you wrote under real names and in the design's own terms. What you wrote to think with, such as `x1` and `f2`, you state anew:
 
 1. **Take each promise of the model** and find what the design says of it. Where a rule says it already, nothing is to be done. A design that says a thing twice has to be changed twice.
 2. **State what is missing where it belongs:** in the folder that owns the parts, on the function or machine that is there, under names that a reader of the code knows. Add a machine only where the design has none for what the model showed over several steps.
-3. **Correct what your change made untrue.** The rules and moves of the design say what the code does now.
-4. **Tie each new node** to its code with `fairbanks design tie`, and to the tests of the ways to the trouble with the role `tests`. Confirm by name each node that you compared with its code.
+3. **Correct what your change makes untrue.** The rules and moves of the design say what should hold from now on, also where the code does not do it yet.
+4. **Tie each node** to the code it is about with `fairbanks design tie`, where that code exists. Confirm by name each node that you compared with its code and that says what it does. Leave a node unconfirmed where the code has to change first. `fairbanks design stale` then lists a node that you changed and counts one that is new, so the next reader sees that the design is ahead of the code.
 5. **Check it** with `fairbanks check design`, and run `fairbanks design poke design --changed`: each line it lists needs a rule, or goes.
-6. **Remove the model**, and name in your report what the design says now that it did not say before.
+6. **Commit it** on a branch of its own. Your part ends here. What comes next depends on who writes that code:
+   - Where fairbanks carries it, the project's own host takes the design to the code, with the tests, and lands it: see the `work-subagents` skill. Each way to the trouble that the model found is a rule by now, so its test follows from the design.
+   - Where people or agents write it by hand, its deliverable is `ties_only` and no host writes there. Your report then lists the plan for whoever does: each move that changes, with its lines and what has to come first. Do not start a full host to get it done. Its first run takes code that it finds as what the design says, and what is missing is then nobody's work. Where you were asked to write that code too, give the plan to the `fairbanks:builder` agent. The code stays closed to the session that did the thinking until that agent is at work.
+7. **Say what changed.** Name in your report what the design says now that it did not say before, and where the code does not do it yet. Remove the scratch space when the design has all it taught. Keep one that speaks of several codebases when others will ask it again.
 
-A repository with no design gets one from this: a folder named after the subject, with only what you learned.
+A repository with no design gets one from this: a folder named after the subject, with only what you learned, and `ties_only` on its code until its owner wants a host to write there.
+
+### When the change is written
+
+A model holds the promises you thought of. A promise that is wrong, or that nobody wrote down, passes every check there is. When somebody asks you whether the written change is right, give the `fairbanks:breaker` agent the problem in the words of whoever reported it, and the diff. Say nothing of the model or of your reasons. Each finding that holds is something the model lacked, so it goes into the design in the same way.
 
 ## Rework a design that exists
 
 A design can check clean and still say little. Its rules repeat the lines they read, and only somebody who knows the code can follow it. Rework one folder at a time, on a branch that no host works on. The code stays as it is.
 
-Count the folder's lines and rules before you change anything, and run `fairbanks design poke design FOLDER`, which lists the small changes that no rule notices. Keep both: they are what you compare with at the end. A rework makes a folder smaller. Readers name what is missing, so a rework that only answers them makes it grow. When your text is not clearly shorter than the old one, you are editing the old one.
+Count the folder's lines and rules before you change anything, and run `fairbanks design poke design FOLDER`, which lists the small changes that no rule notices. Keep both: they are what you compare with at the end. A rework makes a folder smaller. Readers name what is missing, so a rework that only answers them makes it grow. When your text is not clearly shorter than the old one, you are editing the old one, or the old one said nothing of a whole part of the thing.
 
 Write new files. Take the old ones as a list of facts, and go through that list when the new text stands: each fact is in it, follows from it, or is dropped for a reason. Give a folder that already reads well to the readers below first, and change only what they find.
 
@@ -242,12 +275,12 @@ Check each finding yourself before you act on it. Then it goes one of four ways,
 
 - The design is wrong or lets something wrong through: change it.
 - The code is wrong: show it with a test you throw away, and file it. Do not make the design fit.
-- The code made a choice that nobody stated: tell the owner.
+- The code made a choice that nobody stated: settle what it should be, state that, and name it in your report.
 - It stays as it is, with the reason.
 
-The comparer matters most after a rewrite. A shorter text that checks clean can still say what the code does not do, and nothing else notices.
+The comparer matters most after a rewrite. A shorter text that checks clean can still say what the code does not do, and nothing else notices. Where the design says on purpose what the code does not do yet, give the comparer those statements, so that it looks for the others.
 
-Findings that repeat have one cause. Look for that. Run `fairbanks design poke design FOLDER` after the round, and give the next round to new readers. An unnoticed change of a definition is no fault by itself: where the design makes a choice, such as a limit or a word in a file, only the code can contradict it, and its tie and its test hold it. Look at the unnoticed changes in what an algorithm decides. The folder is finished when a round finds no false statement and lets no wrong program in, and what is left is a choice you can give a reason for.
+Findings that repeat have one cause. Look for that. Run `fairbanks design poke design FOLDER` after the round, and give the next round to new readers. An unnoticed change of a definition is no fault by itself: where the design makes a choice, such as a limit or a word in a file, only the code can contradict it, and its tie and its test hold it. Look at the unnoticed changes in what an algorithm decides. The folder is finished when a round finds no false statement but those you mean the code to meet, and lets no wrong program in, and what is left is a choice you can give a reason for.
 
 A folder that has been through this stays so when each later edit answers for itself. Before an edit of a design lands, run `fairbanks design poke design --changed`. It tries only what the edit can have left unnoticed since your branch forked, and lists what went noticed before. For each line it lists, add the rule that is missing, or say why nobody counts on it.
 
@@ -416,15 +449,15 @@ via deliver.code { path = "..", ties_only = true }
 `path` is from `design/`. Once a node has its id, tie it with the command, which writes the row and records the item as it stands:
 
 ```
-fairbanks design tie design desk.fee_per_day jobs:src/fees.rs FEE_PER_DAY carries
+fairbanks design tie design desk.fee_per_day jobs:src/fees.rs FEE_PER_DAY --role carries
 fairbanks design ties design desk.fee_per_day         # a node's rows
 fairbanks design code_ties design jobs:src/fees.rs    # the nodes tied to a file
-fairbanks design untie design desk.fee_per_day jobs:src/fees.rs FEE_PER_DAY
+fairbanks design untie design desk.fee_per_day jobs:src/fees.rs FEE_PER_DAY   # by its id, where the node is gone
 fairbanks design stale design                         # nodes whose text or code changed since they were compared
 fairbanks design confirm design desk.fee_per_day      # you looked, and it still holds
 ```
 
-The role is `carries`, `places` or `tests`. No check compares what the node does with the code. A machine is named by its component and its own name, as in `desk.desk.m1`.
+The role is `carries`, which it is without `--role`, `places` or `tests`. `jobs:` names a deliverable that a folder's own file declares. The path as it lies beside `design/`, such as `code/jobs/src/fees.rs`, works for every one. No check compares what the node does with the code. A machine is named by its component and its own name, as in `desk.desk.m1`.
 
 ### Machine with an effect
 
@@ -453,6 +486,9 @@ flow driver → meter { bay_event.coin, bay_event.timeout, bay_event.leave }
 - An effect's rules apply where a step calls it (`do`). Its `when` narrows the rule.
 - Without the flow from an outside component, each transition is `composition.unreached`.
 - A `var` may not share its record's name.
+- An event is no bool, so `¬ event.leave` is refused. Name the others: `must when bay_event.coin ∨ bay_event.timeout then ...`.
+- A rule on an op, `must when Desk.Return`, is not asked of a step that refuses the op. Promise what must not be refused on the function that the guard calls.
+- A state that nothing leaves is `terminal`. `via rests` is for one that may stay though something can still leave it.
 - Drop `do take_coin` from the first transition and the check answers:
 
 ```
@@ -481,12 +517,14 @@ Spell a clashing name between backticks everywhere you use it: ``const `before`:
 | `parse.syntax` "the line ends before it reads whole" (then often "where `given` or `via` reads" on the next line) | a line broken with no open bracket | see below |
 | `parse.syntax` "where `}` reads" at `\|` | `{ a \| b }` | a set takes commas: `{ a, b }` |
 | `parse.syntax` "a line with case lines under it ends here" | `=` before `\|` case lines, or `= match x` with cases below | `fn f(x: k) → int` then cases; or `(match x` … `)` |
-| `parse.syntax` at `∀`, `∃` | binder after `∧`, `⇒`, `¬` or a case `→` | parenthesize: `p ⇒ (∀ x ∈ S · q)`, `¬ (∃ ...)` |
+| `parse.syntax` at `∀`, `∃` | binder after `∧`, `⇒`, `¬`, `when` or a case `→` | parenthesize: `p ⇒ (∀ x ∈ S · q)`, `¬ (∃ ...)` |
 | `parse.syntax` at `match` | `match` as a case value | `→ (match a \| up → 1 \| down → 2)` |
 | `parse.syntax` "these two operators do not mix" | `∧` and `∨` in one row | parenthesize |
 | `types.arity` "a case matches 2 values here, and this one has 1 patterns" | one pattern for two parameters | `\| _, _ when ...` |
 | `types.recursion` | recursion on `n - 1` or `drop(xs, 1)` | recurse on a part taken by a pattern or field: `[@h, ...@t]` then `f(t)`; `link { @next }` then `f(next)`; `sum t ∈ s.inner · f(t)`. For int ranges use `sum`, `count` or `each` over `0 .. n` |
 | `types.mismatch` "this is a ratio" | `/` where int is asked | `floor`, `round` or `ceil` from `std.num` |
+| `types.mismatch` "a bool is asked here" in a `when` | `¬` before an event | name the other events, joined with `∨` |
+| `parse.syntax` "a unit that is a keyword's word" | `15min`, since `min` is a keyword | `900s` |
 | `types.template` | `{` or `${x}` in a text | write `{{` and `}}`; a lone `$` is fine |
 | `matches.uncovered` / `matches.shadowed` | a value with no case / a case nothing reaches | add or remove the case |
 | `shapes.prose_comment` | any `#` line or tail except the header | delete it |

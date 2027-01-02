@@ -57,6 +57,8 @@ struct LandParts<'a> {
     shared: &'a dyn Files,
     behind: Option<&'a BTreeSet<LayerUnit>>,
     ties_edited: &'a fair_ties::TiesEdit,
+    /// The works of the whole engine over the input, on a limited host.
+    whole: Option<&'a Works>,
 }
 
 /// One step of a land's build over the tree it builds so far, in the order every land runs them.
@@ -135,7 +137,12 @@ impl LandBuilt {
                 let ours = works.0.paths_of(stage.deliverable);
                 let edits = ours.edits(parts.edits);
                 let written = ours.paths(&written);
-                let leftover = leftover_of(&self.record, &stage, works.0, parts.input)?;
+                let leftover = leftover_of(
+                    &self.record,
+                    &stage,
+                    parts.whole.unwrap_or(works.0),
+                    parts.input,
+                )?;
                 let mut facts = LandFacts::made((parts.change, parts.kind, before));
                 facts.written = &written;
                 facts.edits = &edits;
@@ -357,6 +364,7 @@ impl StateRead<'_> {
             shared: &*shared,
             behind: None,
             ties_edited: &fair_ties::TiesEdit::new(),
+            whole: None,
         };
         let mut landing = LandBuilt::on(engine, &tree, None)?;
         landing.record = record;
@@ -537,7 +545,7 @@ fn kind_of(ask: &Ask, owed: Option<&Cascade>) -> LandKind {
     }
 }
 
-/// Each output `record` says `stage` wrote that no unit of `works` writes any more, outside the stage's kept part.
+/// Each output `record` says `stage` wrote that no unit of `works` writes any more, outside the stage's kept part. A limited host asks it of the whole engine's works, so an output a left-out deliverable writes is still written.
 fn unwritten<'r>(
     record: &'r CarryRecord,
     stage: &'r Stage,
@@ -792,7 +800,9 @@ impl StateRead<'_> {
         let works = change.plan.works();
         let kind = kind_of(change.ask(), self.edit().owed.as_ref());
         let ties_edited = change.ties_edited(repository)?;
+        let whole = engine.whole_works(&input, self.found())?;
         let parts = LandParts {
+            whole: whole.as_ref(),
             repository,
             change: change.id,
             kind,
@@ -926,10 +936,11 @@ impl StateRead<'_> {
                         BuildStep::Removals => {
                             let mut record = landing.record.clone();
                             let mut noted = Vec::new();
+                            let all = engine.whole_works(&landed, self.found())?;
                             let removed = removals(
                                 change.id,
                                 &landed,
-                                &landed_works,
+                                all.as_ref().unwrap_or(&landed_works),
                                 &mut record,
                                 &mut noted,
                             )?;

@@ -2,6 +2,8 @@
 use language.base { CheckEnd, Failure, NodePath, NoVerdict, Severity, check_of_tree }
 use language.base { failure_of_the_files, severity_fails }
 use std.sets
+use std.strings
+use hosting.layers { Active }
 
 section what_a_design_check_reads
 
@@ -46,6 +48,14 @@ rule r_a_check_of_one_place_ends_as_the_whole_one_does_there must then (
     )
   )
 )
+
+fn checked_for(active: Active?) → text?
+  | none → none
+  | @a → "Checked for the deliverables " ++ strings.join(sets.listed(a.words), ", ") ++ " alone."
+  rule r_only_a_limited_check_says_what_it_was_for must then result = none ⇔ active = none
+
+fn fails_for_a_word(failed: bool, unnamed: text?) → bool = failed ∨ unnamed ≠ none
+  rule r_a_word_that_names_nothing_fails_the_check must when unnamed ≠ none then result
 
 fn read_of(failure: Failure?, checked: DesignRead) → Result[DesignRead, Failure]
   | none, @c → Result.ok { value = c }

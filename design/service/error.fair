@@ -82,6 +82,9 @@ pub enum CallRefused =
   | no_design { looked: path, given: path }
   | nested_project { project: path, top: path }
   | mode_ran { mode: HostMode }
+  | deliverables_ran { works: text }
+  | names_no_deliverable { word: text, kinds: text, deliverables: text }
+  | lacks_row { word: text }
   | checkout { said: SaidFailure, again: CallAgain? }
   | job_checked_out { job: JobHash }
   | main_held

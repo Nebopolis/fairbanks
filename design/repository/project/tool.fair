@@ -31,6 +31,7 @@ enum ToolOp =
   | reference
   | stale
   | same
+  | poke
   | reach
   | compare
   | tie
@@ -115,6 +116,15 @@ fn said(call: ToolCall, worked: Worked, may_write: bool) → ToolSaid = (
   rule r_a_call_that_does_not_stand_writes_nothing_and_says_so must then (
     ¬ worked.stands ⇒ result.wrote = {} ∧ ¬ result.ok()
   )
+
+section small_changes_that_nothing_notices
+
+record PokeAsked { scope: text?, changed: bool, has_base: bool }
+  op of_an_edit(self) → bool = self.changed ∨ self.has_base
+fn poke_answers(asked: PokeAsked, tries: NonNeg, has_before: bool) → bool = (
+  match asked.of_an_edit() | true → asked.scope = none ∧ has_before | false → tries > 0
+)
+  rule an_answer_about_a_part_tried_something must then result ∧ asked.scope ≠ none ⇒ tries > 0
 
 section a_deliverable_as_its_neighbours_use_it
 

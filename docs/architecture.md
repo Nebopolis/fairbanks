@@ -151,7 +151,7 @@ A design edit passes through eight steps, in this order:
 | `judged` | The layer accepts the result or sends it back with reasons. | A target, through `fair-layer` |
 | `checked` | The checks that the result owes run on it. When they pass, the task is accepted. | `fair-run` |
 | `landed` | The accepted results become a commit on the job branch. | `fair-carry`, `fair-project`, `fair-git` |
-| `settled` | No work is owed, and the design check and the declared checks have run on the tip. | `fair-carry`, `fair-run` |
+| `settled` | No work is owed, and the design check and the declared checks have run (on a host limited to some deliverables, [only some](usage.md#choose-what-a-host-works-on)) on the tip. | `fair-carry`, `fair-run` |
 
 The layer of accepted tests in `fair-target-verify` turns two steps round. Its checks run first, and it judges only a result that passes them. Any layer can also refuse a result after its checks pass.
 
@@ -292,7 +292,7 @@ Work starts only after the save, so a crash leaves no running work that the save
 
 ### One claim on a checkout
 
-A host takes a file lock on its checkout before it writes. Every git writer needs that claim, so two hosts cannot write one checkout.
+A host takes a file lock on its checkout before it writes. Every git writer needs that claim, so two hosts cannot write one checkout. `scratch new` takes none: it fills a folder it has just made.
 
 If the holder exits or crashes, the system releases the lock and the next host takes it. A host that restarts on a new build marks its claim as restarting, so callers know to try again.
 

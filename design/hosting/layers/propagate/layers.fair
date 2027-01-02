@@ -1,15 +1,21 @@
 # fair
-use hosting.layers { RowKind, heads_clash }
+use hosting.layers { Active, RowKind, heads_clash }
 
 section the_kinds_in_use
 
-pub opaque record Layers { rows: list[RowKind], check_env: list[(text, text)] = [] }
+pub opaque record Layers {
+  rows: list[RowKind],
+  check_env: list[(text, text)] = [],
+  active: Active? = none
+}
   pub op row_kinds(self) → list[RowKind] = self.rows
 
 pub fn with_check_env(l: Layers, env: list[(text, text)]) → Layers = Layers {
   ...l,
   check_env = env
 }
+
+pub fn with_active(l: Layers, active: Active?) → Layers = Layers { ...l, active = active }
 
 pub fn layers(raised: list[RowKind], declared: list[RowKind]) → Result[Layers, PropagateError] = (
   match (

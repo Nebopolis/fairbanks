@@ -206,6 +206,19 @@ pub enum CallRefused {
     },
     /// The job ran in another mode.
     ModeRan(HostMode),
+    /// The job works on other deliverables than a start names: on these, all where none.
+    DeliverablesRan(Option<crate::Active>),
+    /// A start names a word that names no deliverable of the design, by its kind or by its own name.
+    NamesNoDeliverable {
+        /// The word.
+        word: String,
+        /// The kinds of the design's deliverables.
+        kinds: Vec<String>,
+        /// The design's deliverables that a word names alone.
+        deliverables: Vec<String>,
+    },
+    /// A start names this word for a deliverable whose line has no row in the ids table yet.
+    LacksRow(String),
     /// The checkout refused, in the repository's words, with the call a person makes again once they act on it.
     Checkout {
         /// The repository's refusal.
@@ -329,6 +342,9 @@ fair_base::words!(CallRefused: FindingCites {
     CallRefused::NoDesign { looked, given } => ["no design in ", text(looked.display()), ": no .fair file is there, looked for from ", text(given.display())],
     CallRefused::NestedProject { project, top } => [text(project.display()), " is a project below the top of ", text(top.display()), ", where only check design runs. Run another check from that top, or name its job"],
     CallRefused::ModeRan(mode) => ["the job ran ", text(mode), ". Start it that way, or finish it first"],
+    CallRefused::DeliverablesRan(works) => ["the job works on ", text(crate::Active::said(works.as_ref())), ". Start it that way, or finish it first"],
+    CallRefused::NamesNoDeliverable { word, kinds, deliverables } => [text(word), " names no deliverable of this design. It declares deliverables of the kinds ", text(kinds.join(", ")), ", and these by name: ", text(deliverables.join(", "))],
+    CallRefused::LacksRow(word) => ["the line that declares ", text(word), " has no row in meta/ids.tsv yet. Run `fairbanks design fmt` on the design folder, commit what it writes, and start again"],
     CallRefused::Checkout { said, again: None } => [then(said)],
     CallRefused::Checkout { said, again: Some(CallAgain::Start) } => [then(said), "\nThen call start again"],
     CallRefused::Checkout { said, again: Some(CallAgain::FinishOrDrop) } => [

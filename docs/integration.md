@@ -133,13 +133,14 @@ finished: {'retired': [], 'dropped': 'c1', 'design': None}
 
 In a real orchestrator, call `finish` only when the job is done, because it drops unfinished work. Its `design` argument matters only in a [tooled project](usage.md#project-settings), where it says whether to merge or drop the job's design.
 
-`serve` takes three options:
+`serve` takes these options:
 
 | Option | Default | Meaning |
 |---|---|---|
 | `-C`, `--dir <DIR>` | `.` | The checkout to serve |
 | `--socket <PATH>` | `.fairbanks/host.sock` in the checkout | The socket to bind. Each worker then needs [`FAIRBANKS_HOST_SOCKET`](#bind-a-slot-and-start-its-agent). |
 | `--paused` | off | Starts the host paused until you call `resume` |
+| `--deliverables <WORD>…` | what the job has, else all | What the host [works on](usage.md#choose-what-a-host-works-on), separated by commas |
 
 - Read the socket's path from the first line `serve` prints. A path too long for a Unix socket is bound elsewhere, and the printed path is the real one.
 - `serve` prints the path only after the socket is bound, so you can connect at once.
@@ -236,7 +237,7 @@ orchestrator = ["my-orchestrator", "ensure"]
 
 A session runs the launcher when it calls `start` with no `mode` and no host serves the job. A `start` that names a mode never runs it. The session does this:
 
-1. It runs the command with the checkout's path as the last argument.
+1. It runs the command with the checkout's path as an argument. When `start` names deliverables, `--deliverables` and the words follow the path, so your launcher passes them to `serve`.
 2. It waits at most 30 seconds for the command to exit with code 0.
 3. It joins the host as a client, at `.fairbanks/host.sock` in the checkout. It tries for about 3 seconds, then `start` fails.
 
@@ -263,6 +264,14 @@ git worktree add --no-track -b my-feature ../my-repo-feature origin/main
 The host commits on that branch. It keeps refs under `refs/fair/jobs/` and its state in `.fairbanks/`, where each worker also gets a worktree of its own. A second host cannot take the same checkout.
 
 A host never works on a default branch. These count as default: the branch `origin/HEAD` names, git's `init.defaultBranch`, `main` and `master`. A host started on one of them switches the checkout to `fair/scratch`, or to the `scratch_branch` in your [project settings](usage.md#project-settings). It refuses to start when another worktree has that branch checked out.
+
+## Reason beside a project that fairbanks carries
+
+In a project that fairbanks carries in full, an edit of its design becomes code and documents by itself. Put thinking that should ship nothing in a [scratch space](usage.md#scratch-spaces) beside it. `fairbanks scratch new idea ~/code/app` makes a design project of its own that imports the project's design and holds its code at `code/app`.
+
+The check gives it feedback as it gives any design, and a host runs on it as on any project, except that a worker's worktree holds no file of `code/app`. No layer writes code from it.
+
+Nothing moves into the project by itself. `fairbanks scratch promote` says what taking named nodes would do, and takes them with `--write`.
 
 ## Check the design in CI
 

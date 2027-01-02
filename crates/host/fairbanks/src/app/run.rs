@@ -17,7 +17,9 @@ use super::design::{self, Compared};
 use super::error::Error;
 use super::trials;
 use super::wiring::{LocalSessionSide, jobs, plugin, serving_jobs};
-use crate::cli::{Cli, Command, DesignArgs, DesignOp, MergeArgs, MergeOp, OutsideArgs, VERSION};
+use crate::cli::{
+    Cli, Command, DesignArgs, DesignOp, MergeArgs, MergeOp, OutsideArgs, ScratchArgs, VERSION,
+};
 
 /// Runs the command the command line names, and gives its exit code.
 pub(crate) fn main() -> ExitCode {
@@ -80,6 +82,7 @@ fn run(command: Command) -> Result<ExitCode, Error> {
     let passed = match command {
         Command::Design(DesignArgs { op }) => run_design(op),
         Command::Lift(args) => super::lift::lift(&args, &mut io::stdout().lock()).map(|()| true),
+        Command::Scratch(ScratchArgs { op }) => super::scratch::run(op, &mut io::stdout().lock()),
         Command::Merge(MergeArgs { op }) => match op {
             MergeOp::Setup { dir } => {
                 let set_up = fair_project::merge_by_row(&dir, &jobs()?.opening()?)?;
@@ -154,7 +157,8 @@ fn run(command: Command) -> Result<ExitCode, Error> {
             dir,
             socket,
             paused,
-        } => run_serve(&dir, socket.as_deref(), paused),
+            deliverables,
+        } => run_serve(&dir, socket.as_deref(), paused, deliverables),
         Command::Version => {
             print_version()?;
             Ok(true)
@@ -209,13 +213,6 @@ fn run_design(op: DesignOp) -> Result<bool, Error> {
             &mut out,
             &mut err,
         )?,
-        DesignOp::Poke {
-            dir,
-            changed: true,
-            base,
-            ..
-        } => trials::poke_changed(&dir, base.as_deref(), &mut out)?,
-        DesignOp::Poke { dir, scope, .. } => trials::poke(&dir, scope.as_deref(), &mut out)?,
         DesignOp::Walk { dir, scope } => trials::walk(&dir, scope.as_deref(), &mut out)?,
         DesignOp::Map { dir, unproved } => design::map(&dir, unproved, &mut out, &mut err)?,
         DesignOp::Blind { dir, out: to } => trials::blind(&dir, &to, &mut out)?,
@@ -370,7 +367,16 @@ fn normalize_socket_path(socket: Option<&Path>) -> Result<Option<std::path::Path
 }
 
 /// Serves an external work-slot host on `socket` (or the checkout's default socket) until its job finished; a host that ended before that is a failure.
-fn run_serve(dir: &Path, socket: Option<&Path>, paused: bool) -> Result<bool, Error> {
+fn run_serve(
+    dir: &Path,
+    socket: Option<&Path>,
+    paused: bool,
+    deliverables: Vec<String>,
+) -> Result<bool, Error> {
+    let deliverables = (!deliverables.is_empty())
+        .then(|| fair_protocol::Active::try_from(deliverables))
+        .transpose()
+        .map_err(|why| io::Error::new(io::ErrorKind::InvalidInput, why.to_string()))?;
     let resolved = Disk::resolved(dir)?.ok_or_else(|| {
         Error::Host(
             fair_protocol::Error::from(fair_protocol::CallRefused::NoCheckout(dir.to_path_buf()))
@@ -384,7 +390,10 @@ fn run_serve(dir: &Path, socket: Option<&Path>, paused: bool) -> Result<bool, Er
             &resolved,
             socket.as_deref(),
             jobs.as_ref(),
-            Some(fair_protocol::HostMode::External),
+            fair_protocol::StartAsk {
+                mode: Some(fair_protocol::HostMode::External),
+                deliverables,
+            },
             paused,
         )
         .map_err(fair_host::Error::from)?

@@ -11,5 +11,5 @@
 # check_timeout_secs = 600
 
 # Optional external orchestrator command launched when MCP `start` omits `mode`.
-# Receives the checkout path as its final argument and starts `fairbanks serve`.
+# Receives the checkout path, then `--deliverables WORDS` when a start names some, and starts `fairbanks serve`.
 # orchestrator = ["my-orchestrator", "ensure"]

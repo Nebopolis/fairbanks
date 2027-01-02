@@ -139,7 +139,7 @@ impl Repository {
     }
 
     /// The design kept in `folder` where `read` forked from the default line, or why there is no base design (no default branch, no shared history, or a design file at the fork that does not read by its files' fault).
-    pub(crate) fn fork_base_in(
+    fn fork_base_in(
         &self,
         read: &ViewCommit,
         folder: &RepoDir,

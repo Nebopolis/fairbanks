@@ -10,6 +10,7 @@
 | `fairbanks checks [-C DIR]` | Lists the checks that `fairbanks check` runs by name. | Nothing |
 | `fairbanks design <OP> <DIR> ...` | Formats, reads, checks or edits a design folder. | Design files, for `fmt`, the tie ops and the edits |
 | `fairbanks lift [OPTIONS] <DESIGN> <WHAT>` | Lifts Rust code into a design folder. | Design files |
+| `fairbanks scratch <OP>` | Makes, lists and promotes from [scratch spaces](#scratch-spaces). | A new folder, or another project's design with `promote --write` |
 | `fairbanks merge setup [DIR]` | Has git [merge a design's tables by row](#merge-two-branches). | The repository's git config |
 | `fairbanks commit [-m MESSAGE] [PATHS]...` | Commits the design files a tooled project keeps out of the code branch. | The job's design branch |
 | `fairbanks attention` | Lists what waits on you in this checkout's job. | Nothing |
@@ -76,7 +77,7 @@ Run it with `fairbanks check test`. Words after the name are added to its comman
 
 `fairbanks checks` lists the name of each check, then a tab and the command it runs. Besides `design` and the checks a project declares, the list holds a docs check and a doctest check of each Cargo package the design ships, such as `cargo_doc_zhes04n6`. The docs check builds the pages of that package alone. It fails on a warning, and on a link in the docs that leads nowhere.
 
-A host runs every check in the list before its job settles. Run them in your CI too, so that a host never starts work on a fault that `main` already has.
+A host runs every check in the list before its job settles. A host [limited to some deliverables](#choose-what-a-host-works-on) runs only some. Run them in your CI too, so that a host never starts work on a fault that `main` already has.
 
 ### Check options
 
@@ -337,6 +338,55 @@ left out, since a lift adds nodes and changes none: state these in the design
 
 State each one in the design by hand. A lift adds nodes only to a crate whose `via deliver.code` line in the design says `ties_only = true`, as a lift writes it. For any other crate it fails when there is an item to add.
 
+## Scratch spaces
+
+A scratch space is a design project that ships nothing. It is a folder and a git repository of its own, on the branch `scratch`. Use one to reason once, try something, or keep a design that ships nothing, beside the projects it is about.
+
+It holds each codebase as a submodule at `code/NAME`. Its design declares `deliver.design` for itself, and `deliver.code` with `ties_only = true` for each codebase, so no layer writes code. It imports the design of each codebase that has one, so your design reads it with `use extra.NAME.FOLDER { … }` and ties to its code as `code/NAME/...`. A `use extra.NAME` with no braces clashes with the space's own folder `NAME`, so name the members or a folder under it.
+
+### Make one
+
+```sh
+fairbanks scratch new idea ~/code/app ~/code/lib --about "Can the queue drop a lock?"
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `CHECKOUT...` | The checkout around the current directory | A folder in a git checkout of each codebase |
+| `--about <TEXT>` | A line that says the question is still to be written | The question the space is for |
+| `--in <DIR>` | `fairbanks/scratch` in your data folder, `XDG_DATA_HOME` when it is an absolute path, else `~/.local/share` | The folder to make the space in |
+
+The name of a codebase is the last step of its origin's address without `.git`, or else the name of its main checkout's folder. A character that a design name cannot hold is written `_` in the design. The submodule is at the commit `origin/HEAD` names, or else the tip of the default branch. This needs no network. A design that does not read is left out of the imports, and the command says why. The imports name absolute paths, so a worker's worktree reads them.
+
+Two limits follow from the submodules. A worker's worktree holds `code/NAME` as an empty folder, so a worker reads the design of a codebase and not its files. Each submodule borrows its objects from the repository it was cloned from, so moving or deleting that repository breaks it.
+
+Then check it with `fairbanks check -C <DIR> design`, and run a host on it with `fairbanks serve` or `start`, as on any project.
+
+### List them
+
+`fairbanks scratch list` shows each space in your data folder: its question, the commit of each codebase and how many commits the landed one is ahead as this machine knows, which it does not for a codebase cloned from a bare or shallow repository, how many nodes it has, and whether a host runs. A folder that does not read is listed with the reason. `--json` prints the same.
+
+### Promote nodes into a project
+
+```sh
+cd ~/.local/share/fairbanks/scratch/idea
+fairbanks scratch promote ideas.queue ideas.drop --into ~/code/app --file queue.fair
+```
+
+Name each node at the top of a file that you take. `--into` is a folder of the project, and `--file` is a file under its `design/`. `-C` names a folder of the space, and is the current directory without it.
+
+Without `--write` nothing changes. The command prints the text it would add, the findings of the design check it adds and clears, the ties it brings or leaves out, and what a host working on all deliverables would then write. These findings are the design's. The ties and the code are checked by `fairbanks check design` in the project, such as a node that nothing reaches in an adopted crate.
+
+With `--write` it writes the same into the project's working tree. It commits nothing and starts nothing. The nodes stay in the space, and they get new ids in the project.
+
+- A name of `extra.NAME.` for the project's own codebase becomes the project's own: written bare, with the `use` line that brings it from another folder, or with its folder, such as `paint.shade`, where two folders hold that name.
+- A name of another import stays only where the project has an import of that name.
+- A node that names another node of the space is refused unless you name that one too. The message lists each.
+- A tie into `code/NAME` becomes a tie of the project's deliverable that holds the file. A tie with no such deliverable, whose item the project no longer holds, or that names no file, is left out and said.
+- A promote is refused where a name would mean something else in the project, such as a bare name that the target folder has for another node.
+
+A promote is also refused when a name is taken in the target folder, when a design does not parse, or when the project is no codebase of the space. Where the change adds an error, `--write` writes nothing, and the command exits 1 with or without `--write`.
+
 ## Follow a job from the shell
 
 These commands need no host. Run them in the job's checkout.
@@ -365,8 +415,32 @@ To answer an event with `fairbanks commit`, put the trailer `Fair-Answer: <event
 | `-C`, `--dir <DIR>` | `.` | The checkout to serve |
 | `--socket <PATH>` | `.fairbanks/host.sock` in the checkout | The socket to bind |
 | `--paused` | off | Starts the host paused until it is resumed |
+| `--deliverables <WORD>…` | what the job has, else all | The [deliverables](#choose-what-a-host-works-on) the host works on, separated by commas |
 
 The [README](../README.md#what-it-does) introduces external orchestrators and the Claude Code plugin.
+
+### Choose what a host works on
+
+A host works on every deliverable your design declares. Name some when you start it, and it plans, carries, reads and settles for those alone. Each word is one of these:
+
+| Word | Names |
+|---|---|
+| `code`, `workspace`, `page`, `design`, `verify` | Every deliverable of that kind |
+| A design folder, such as `hosting/layers/code` | The deliverables that the folder's `via` lines declare |
+| The path of a named value, such as `docs.oncall_page` | That deliverable |
+
+For example, `--deliverables design,page` works on the design and the documents and leaves the code alone.
+
+- A new crate is added to its workspace only by a host that also works on that `workspace`. Name both where your design declares one.
+- Removing a declaration from the design still removes what it shipped.
+- A `via` line on the top folder of the design has no word of its own. Name its kind.
+- A word that names nothing is refused at the start, also a kind that your design declares no deliverable of. To have the design itself questioned, it needs a [`deliver.design`](#a-design-that-workers-question-and-build-on). After you add one, run `fairbanks design fmt` and commit what it writes.
+- The job keeps its choice until it finishes. A later start that names none takes it. A start that names another set is refused.
+- What the host leaves out keeps its outputs and its record. The next host that has it still owes the work.
+- The host settles on the design check and on the declared checks of its deliverables. It also runs the checks that belong to no deliverable when it works on one whose work runs checks, such as `code`. Its design check reads the findings of its deliverables alone and says so.
+- A hand edit of a carried output it leaves out is recorded as a `left-out-edit` row. The next host that works on that output takes the edit.
+- A word that a rename leaves naming nothing fails the design check. Finish the job and start it with the new word.
+- An edit of a file that none of its deliverables writes or watches needs no reader, unless it changes what the design says.
 
 ## Exit codes
 
@@ -384,6 +458,7 @@ Some commands print what they have and still exit 1, because the answer is not w
 | `fairbanks design fmt` | It cannot tell which id a node has. It names the node and the ids. Run `fairbanks design settle DIR NODE ROW` for that node. |
 | `fairbanks design surface`, `fairbanks design audit` | A design file does not read. |
 | `fairbanks design reach`, `fairbanks design compare` | An edit you gave is refused. |
+| `fairbanks scratch promote` | The change adds an error. The output says what it would write. |
 
 A check that could not finish says what happened. You do not know yet whether the tree is good:
 
@@ -455,7 +530,7 @@ CARGO_TERM_COLOR = "never"
 
 `fairbanks` reads one file whole: the checkout's, else the main checkout's, else the defaults. Two files are never merged. A key your worktree's file leaves out takes its default, not the main checkout's value.
 
-The plugin runs `orchestrator` when a session starts a job without naming a mode and no host serves that job. It adds the checkout's path as the last argument. The command must start a host on the checkout's `.fairbanks/host.sock` and exit with code 0 within 30 seconds, while the host keeps running.
+The plugin runs `orchestrator` when a session starts a job without naming a mode and no host serves that job. It adds the checkout's path as an argument. When `start` names deliverables, it then adds `--deliverables` and the words, separated by commas. The command must start a host on the checkout's `.fairbanks/host.sock` and exit with code 0 within 30 seconds, while the host keeps running.
 
 `orchestrator` is looked up on its own. The first file that sets it decides: the checkout's, the main checkout's, then your own `~/.config/fairbanks/local.toml`, which accepts no other key. An empty list in a checkout stops the search. A list whose first word is blank, such as `[""]`, is an error, and no wider file is tried. The environment variable `FAIRBANKS_ORCHESTRATOR` overrides all three. Write it as words split by spaces. A blank value turns the orchestrator off.
 

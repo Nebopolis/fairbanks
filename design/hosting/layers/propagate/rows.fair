@@ -20,6 +20,11 @@ RowKind design_found { head = "check:", rechecked = true }
 RowKind cascade_dropped { head = "dropped-cascade:", rechecked = true }
 RowKind dropped { head = "dropped:" }
 RowKind hand_edit { head = "hand-edit", written_over = WrittenOver.always }
+RowKind left_out_edit {
+  head = "left-out-edit",
+  rechecked = true,
+  written_over = WrittenOver.always
+}
 RowKind lost_row { head = "lost-row", written_over = WrittenOver.always }
 RowKind overlap { head = "overlap", written_over = WrittenOver.always }
 RowKind reported {
@@ -41,6 +46,7 @@ pub const engine_kinds: list[RowKind] = [
   cascade_dropped,
   dropped,
   hand_edit,
+  left_out_edit,
   lost_row,
   overlap,
   reported,

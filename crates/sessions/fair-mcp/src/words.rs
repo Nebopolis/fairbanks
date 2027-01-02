@@ -21,7 +21,9 @@ use fair_protocol::views::{
     BoundReply, Brief, CheckReply, Finished, JobsInReach, NextStep, Ran, ReviewBrief, StepReply,
     TaskBrief,
 };
-use fair_protocol::{Error, EventId, Home, HostMode, HostedModes, Returns, Role, SeatAnswer};
+use fair_protocol::{
+    Active, Error, EventId, Home, HostMode, HostedModes, Returns, Role, SeatAnswer,
+};
 
 use crate::tools::JobRef;
 
@@ -1108,7 +1110,14 @@ pub(crate) enum ServerTold {
     /// No checkout holds the session's folder.
     NoCheckout(PathBuf),
     /// The session already holds the job's host.
-    AlreadyStarted(JobHash),
+    AlreadyStarted {
+        /// The job.
+        job: JobHash,
+        /// Whether the call named deliverables other than the host's.
+        other_deliverables: bool,
+        /// The deliverables it works on, all where none.
+        deliverables: Option<Active>,
+    },
     /// The session started the host of the job at the checkout in `mode`.
     Started {
         /// The job.
@@ -1117,6 +1126,8 @@ pub(crate) enum ServerTold {
         root: PathBuf,
         /// The mode the host runs in.
         mode: HostMode,
+        /// The deliverables it works on, all where none.
+        deliverables: Option<Active>,
     },
     /// The configured orchestrator started the host of the job at the checkout, and this session joined it as a client.
     Orchestrated {
@@ -1124,6 +1135,10 @@ pub(crate) enum ServerTold {
         job: JobHash,
         /// Its checkout.
         root: PathBuf,
+        /// Whether the call named deliverables other than the host's.
+        other_deliverables: bool,
+        /// The deliverables it works on, all where none.
+        deliverables: Option<Active>,
     },
     /// The configured external orchestrator exited unsuccessfully or timed out.
     OrchestratorRan(Box<fair_os::End>),
@@ -1137,6 +1152,10 @@ pub(crate) enum ServerTold {
         root: PathBuf,
         /// The requested mode that did not match the running host (or `in_session`/`external`, which only the serving session can drive).
         asked_mismatch: Option<HostMode>,
+        /// Whether the call named deliverables other than the host's.
+        other_deliverables: bool,
+        /// The deliverables it works on, all where none.
+        deliverables: Option<Active>,
     },
     /// Another session starts or stops the host, which did not answer, so a start goes again.
     StartBusy,
@@ -1151,6 +1170,10 @@ pub(crate) enum ServerTold {
 }
 
 impl Renders for ServerTold {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one arm for each thing the server says"
+    )]
     fn render(&self, _role: Role, into: &mut String) {
         let (jobs, start, finish) = (calls::Jobs::NAME, calls::Start::NAME, calls::Finish::NAME);
         let _ = match self {
@@ -1192,15 +1215,32 @@ impl Renders for ServerTold {
                 "{} is in no checkout. Call {jobs} to list the jobs, or name a job's path.",
                 dir.display()
             ),
-            ServerTold::AlreadyStarted(job) => write!(
+            ServerTold::AlreadyStarted {
+                job,
+                other_deliverables,
+                deliverables,
+            } => write!(
                 into,
                 "The host of job {job} is already started in this session."
-            ),
-            ServerTold::Started { job, root, mode } => push_started(*job, root, *mode, into),
-            ServerTold::Orchestrated { job, root } => write!(
+            )
+            .and_then(|()| push_works(*other_deliverables, deliverables.as_ref(), into)),
+            ServerTold::Started {
+                job,
+                root,
+                mode,
+                deliverables,
+            } => push_started(*job, root, *mode, into)
+                .and_then(|()| push_limited(deliverables.as_ref(), into)),
+            ServerTold::Orchestrated {
+                job,
+                root,
+                other_deliverables,
+                deliverables,
+            } => push_orchestrated(
+                (*job, root),
+                *other_deliverables,
+                deliverables.as_ref(),
                 into,
-                "Started the host of job {job} at {} through the configured orchestrator. This session joined it as a client.",
-                root.display()
             ),
             ServerTold::OrchestratorRan(end) => push_orchestrator_ran(end, into),
             ServerTold::OrchestratorUnanswered => write!(
@@ -1211,17 +1251,11 @@ impl Renders for ServerTold {
                 job,
                 root,
                 asked_mismatch,
+                other_deliverables,
+                deliverables,
             } => {
-                let how = if asked_mismatch.is_some() {
-                    " The host runs its tasks as that session started it, whatever mode this call asks."
-                } else {
-                    ""
-                };
-                write!(
-                    into,
-                    "Another session already serves the host of job {job} at {}. This session joined it as a client.{how}",
-                    root.display()
-                )
+                let warns = (asked_mismatch.is_some(), *other_deliverables);
+                push_joined((*job, root), warns, deliverables.as_ref(), into)
             }
             ServerTold::StartBusy => write!(
                 into,
@@ -1264,6 +1298,60 @@ fn push_orchestrator_ran(end: &fair_os::End, into: &mut String) -> std::fmt::Res
             end.by()
         )
     }
+}
+
+/// Renders [`ServerTold::Orchestrated`] into `into`.
+fn push_orchestrated(
+    (job, root): (JobHash, &std::path::Path),
+    other_deliverables: bool,
+    deliverables: Option<&Active>,
+    into: &mut String,
+) -> std::fmt::Result {
+    write!(
+        into,
+        "Started the host of job {job} at {} through the configured orchestrator. This session joined it as a client.",
+        root.display()
+    )?;
+    push_works(other_deliverables, deliverables, into)
+}
+
+/// Renders [`ServerTold::Joined`] into `into`, warning where the host runs another way, or works on other deliverables, than the call asks.
+fn push_joined(
+    (job, root): (JobHash, &std::path::Path),
+    (other_mode, other_deliverables): (bool, bool),
+    deliverables: Option<&Active>,
+    into: &mut String,
+) -> std::fmt::Result {
+    let how = if other_mode {
+        " The host runs its tasks as that session started it, whatever mode this call asks."
+    } else {
+        ""
+    };
+    write!(
+        into,
+        "Another session already serves the host of job {job} at {}. This session joined it as a client.{how}",
+        root.display()
+    )?;
+    push_works(other_deliverables, deliverables, into)
+}
+
+/// Says into `into` what a host another start chose works on: a warning where the call named other deliverables, else those it is limited to.
+fn push_works(other: bool, deliverables: Option<&Active>, into: &mut String) -> std::fmt::Result {
+    if !other {
+        return push_limited(deliverables, into);
+    }
+    let works = Active::said(deliverables);
+    write!(
+        into,
+        " The host works on {works}, whatever deliverables this call names."
+    )
+}
+
+/// Names into `into` the deliverables a host works on, where it works on some alone.
+fn push_limited(active: Option<&Active>, into: &mut String) -> std::fmt::Result {
+    active.map_or(Ok(()), |active| {
+        write!(into, " It works on the deliverables {active} alone.")
+    })
 }
 
 /// Renders [`ServerTold::Started`] into `into`.

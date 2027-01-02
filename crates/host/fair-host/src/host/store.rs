@@ -29,11 +29,14 @@ const COMPACT_AT: usize = 256 * 1024;
 /// Exact-match version stamped on every line of `.fairbanks/state.jsonl`.
 const STATE_VERSION: u32 = 9;
 
-/// What the host keeps of its own beside the engine's state: the mode the job ran in, its sessions, of which the job's record of them is a view, and the job's life.
+/// What the host keeps of its own beside the engine's state: the mode the job ran in, the deliverables it works on, its sessions, of which the job's record of them is a view, and the job's life.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub(crate) struct HostParts {
     /// The mode the job ran in, which a later start that asks none takes and a start in the other mode is refused by; the runtime the host runs on follows from it.
     pub(crate) mode: fair_protocol::HostMode,
+    /// The deliverables the job works on, all where none, which a later start that names none takes and a start that names others is refused by.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) deliverables: Option<fair_carry::Active>,
     /// The job's sessions.
     pub(crate) crew: Crew,
     /// Where the job stands in its life, with the finish under way.
@@ -430,5 +433,19 @@ impl Store {
         self.whole = 0;
         self.rewrite = false;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use fair_form::{Format as _, Json};
+
+    use super::HostParts;
+
+    #[test]
+    fn host_parts_saved_with_no_choice_of_deliverables_read_as_all() {
+        let saved = br#"{"mode":"background","crew":{"members":{}}}"#;
+        let Json(parts) = Json::<HostParts>::read_bytes(saved).unwrap();
+        assert_eq!(parts.deliverables, None);
     }
 }

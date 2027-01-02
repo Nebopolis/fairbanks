@@ -124,9 +124,13 @@ fn command_in(dir: &Path, caller: &GitCaller) -> Command {
 }
 
 /// What git with `args` prints whole, run in `dir`, which need be no checkout.
-pub(crate) fn run_in(dir: &Path, caller: &GitCaller, args: &[&str]) -> Result<Emitted, GitError> {
+pub(crate) fn run_in<A: AsRef<OsStr> + ?Sized>(
+    dir: &Path,
+    caller: &GitCaller,
+    args: &[&A],
+) -> Result<Emitted, GitError> {
     let mut command = command_in(dir, caller);
-    command.args(args);
+    command.args(args.iter().map(AsRef::as_ref));
     ended(Run::new(command, caller.bound), args)
 }
 

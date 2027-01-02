@@ -62,6 +62,10 @@ struct RunOf {
     read: Result<Checked, RunError>,
     /// The folder or node it checked alone, none where it checked the whole design.
     only: Option<NodePath>,
+    /// The deliverables whose findings it read, every one where none.
+    active: Option<fair_layer::Active>,
+    /// A word of them that names no deliverable of the design it read, which fails it.
+    unnamed: Option<String>,
 }
 
 /// Why a revision's design check could not be joined: the project's part, or one stage's.
@@ -185,6 +189,11 @@ impl DesignCheck {
 
     /// The run of the design check of what `at` reads, which holds why a design or a file the project reads did not read.
     fn ran(&self, at: Result<ProjectAt<'_>, ProjectError>) -> Result<DesignRun, RunError> {
+        let unnamed = at.as_ref().ok().and_then(|at| {
+            let active = self.in_use.active()?;
+            let unnamed = active.unnamed(at.design())?;
+            Some(unnamed.word)
+        });
         let read = match at.map_err(Unjoined::from).and_then(|at| self.join(at)) {
             Ok(checked) => Ok(checked),
             Err(error) if error.failure().of_the_files() => Err(RunError::from(error)),
@@ -194,6 +203,8 @@ impl DesignCheck {
             of: Arc::new(RunOf {
                 read,
                 only: self.only.clone(),
+                active: self.in_use.active().cloned(),
+                unnamed,
             }),
             before: None,
         })
@@ -498,12 +509,24 @@ impl DesignRun {
                 failed
             }
         };
+        if let Some(active) = &self.of.active {
+            lines.push(format!("Checked for the deliverables {active} alone."));
+        }
+        if let Some(word) = &self.of.unnamed {
+            lines.push(format!(
+                "`{word}` names no deliverable of the design, so nothing of it is carried. Finish the job and start it with the words the design has."
+            ));
+        }
         lines.push(format!("Read {files} .fair files."));
         if stood > 0 {
             lines.push(format!(
                 "{stood} more errors and warnings were there before this work, so they fail nothing here."
             ));
         }
+        // A word that named nothing before this work is no fault of it.
+        let orphaned = self.of.unnamed.is_some()
+            && (self.before.as_ref()).is_none_or(|before| before.unnamed.is_none());
+        let failed = failed || orphaned;
         concluded((call, on), lines, &counted, failed, found)
     }
 }
@@ -648,6 +671,7 @@ mod tests {
         LayerError,
         UndeclaredCode,
         MixedSeverities,
+        Quiet,
     }
 
     struct TestLayer {
@@ -684,6 +708,7 @@ mod tests {
 
         fn check(&self, over: &Over<'_>, (): &(), found: &mut Findings) -> Result<(), LayerError> {
             match self.mode {
+                CheckMode::Quiet => Ok(()),
                 CheckMode::LayerError => {
                     // Trigger a `fair_lang::Error` wrapped into `LayerError(Laid::Language(..))`,
                     // a fault of the layer rather than of the project's files.
@@ -748,6 +773,18 @@ mod tests {
         let writes = folder.fmt().unwrap().unwrap();
         let folder = folder.write(&writes).unwrap();
         (scratch, folder)
+    }
+
+    #[test]
+    fn a_word_that_named_nothing_before_a_work_fails_no_run_of_it() {
+        let (in_use, opening) = design_check_with(CheckMode::Quiet);
+        let (_scratch, folder) = formatted_crate_folder(&opening);
+        let words = fair_layer::Active::try_from(vec!["gone".to_owned()]).unwrap();
+        let check = DesignCheck::over(Arc::new(in_use.with_active(Some(&words))));
+        let run = check.check(folder.at().unwrap()).unwrap();
+        assert!(!run.result(None, None).outcome().passed());
+        let before = check.check(folder.at().unwrap()).unwrap();
+        assert!(run.since(before).result(None, None).outcome().passed());
     }
 
     #[test]

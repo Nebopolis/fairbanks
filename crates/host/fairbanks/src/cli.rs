@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use clap::{Args, Parser, Subcommand};
 use fair_base::{JobHash, NamedPath, RepoDir, RepoPath};
 use fair_host::DesignTool;
+use fair_lang::NodeName;
 
 use crate::app::values::{file_line, job_hash, named_file, repo_dir, repo_file};
 
@@ -72,6 +73,8 @@ pub(crate) enum Command {
     /// folder that holds no design yet, and it fails when it states nothing
     /// there.
     Lift(LiftArgs),
+    /// Make a design beside your projects that ships nothing.
+    Scratch(ScratchArgs),
     /// Have git merge the tables of a design by row.
     Merge(MergeArgs),
     /// Commit a tooled job's local files on its design branch.
@@ -202,6 +205,9 @@ pub(crate) enum Command {
         /// Start the host paused until resumed.
         #[arg(long)]
         paused: bool,
+        /// Deliverables to work on, comma-separated: kinds (code, workspace, page, design, verify), design folders whose `via` line declares one, or paths of named values. Default: all, or those the job already has.
+        #[arg(long, value_name = "WORD", value_delimiter = ',', num_args = 1..)]
+        deliverables: Vec<String>,
     },
     /// Print the version.
     Version,
@@ -220,6 +226,77 @@ pub(crate) enum Command {
 pub(crate) struct DesignArgs {
     #[command(subcommand)]
     pub(crate) op: DesignOp,
+}
+
+/// `scratch`: design projects that ship nothing.
+///
+/// A scratch space is a design project in a folder and git repository of its
+/// own. It holds each codebase it reasons over as a submodule at
+/// `code/NAME`, and imports that codebase's design where it has one. None of
+/// its deliverables ships. Something in it reaches a project only by
+/// `promote`.
+#[derive(Args)]
+#[command(subcommand_value_name = "OP")]
+pub(crate) struct ScratchArgs {
+    #[command(subcommand)]
+    pub(crate) op: ScratchOp,
+}
+
+/// An op of `scratch`.
+#[derive(Subcommand)]
+pub(crate) enum ScratchOp {
+    /// Make a scratch space over each CHECKOUT.
+    ///
+    /// Each codebase is held at the commit that landed on its default
+    /// branch, as this machine knows it. It needs no network.
+    New {
+        /// Its name, and its folder's.
+        name: String,
+        /// A folder in a git checkout of each codebase. With none, the checkout around the current directory, where there is one.
+        checkouts: Vec<PathBuf>,
+        /// The question the space is for.
+        #[arg(long, value_name = "TEXT")]
+        about: Option<String>,
+        /// The folder to make it in. Default: `fairbanks/scratch` in your data folder (`XDG_DATA_HOME` when it is an absolute path, else `~/.local/share`).
+        #[arg(long = "in", value_name = "DIR")]
+        into: Option<PathBuf>,
+    },
+    /// List your scratch spaces, in `fairbanks/scratch` of your data folder.
+    ///
+    /// Each with its question, the commit of each codebase and how far the
+    /// landed one is ahead of it as this machine knows, how many nodes it
+    /// states and whether a host runs on it.
+    List {
+        /// Print the list as JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Take named nodes of a scratch space into a project's design, and
+    /// without --write only say what that would do.
+    ///
+    /// It prints the text it adds, the findings of the design check it
+    /// adds and clears, the ties it brings, and what a host working on all
+    /// deliverables would then write. A name of the space's import of that
+    /// project becomes the project's own. It is refused where a node names
+    /// another of the space that is not named here. Where it adds an error it
+    /// exits 1, and --write writes nothing. The nodes stay in the space.
+    Promote {
+        /// Each node at the top of a file, by its name in the space's design.
+        #[arg(required = true, value_name = "NODE")]
+        nodes: Vec<NodeName>,
+        /// A folder of the project, whose design is `design` in it.
+        #[arg(long, value_name = "CHECKOUT")]
+        into: PathBuf,
+        /// The file that takes them, under the project's design folder.
+        #[arg(long, value_name = "FILE")]
+        file: String,
+        /// A folder of the scratch space. Default: the current directory.
+        #[arg(short = 'C', long, value_name = "DIR", default_value = ".")]
+        dir: PathBuf,
+        /// Write it into the project's working tree. Nothing is committed.
+        #[arg(long)]
+        write: bool,
+    },
 }
 
 /// `merge`: git's merge of the ids, ties and confirmed tables under a design's `meta/`.
@@ -360,22 +437,6 @@ pub(crate) enum DesignOp {
         /// Compare statements, assignments and named tests with the same deliverable in this earlier design folder.
         #[arg(long, requires = "deliverable")]
         against: Option<PathBuf>,
-    },
-    /// Make each small change of a design in turn, and list those that no rule or type notices.
-    ///
-    /// Nothing the design claims rests on what such a change changes. Rules and attributes are not
-    /// changed.
-    Poke {
-        /// The project's design folder.
-        dir: PathBuf,
-        /// The folder or node to change (`.` for the whole design).
-        scope: Option<String>,
-        /// Only what the edit of the design left unnoticed: its nodes and those a changed rule reads.
-        #[arg(long, conflicts_with = "scope")]
-        changed: bool,
-        /// The design folder before the edit; where the branch forked by default.
-        #[arg(long, requires = "changed")]
-        base: Option<PathBuf>,
     },
     /// Read a design from its entrypoints down, one layer at a time.
     ///
