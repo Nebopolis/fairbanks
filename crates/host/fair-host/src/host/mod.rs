@@ -431,6 +431,9 @@ fn named(repo: &Repository, active: &Active) -> Result<(), Error> {
     let tree = repo.at(&repo.head()?)?;
     match active.unnamed(tree.at()?.design()) {
         None => Ok(()),
+        Some(unnamed) if unnamed.lacks_row => Err(Error::from(
+            fair_protocol::CallRefused::LacksRow(unnamed.word),
+        )),
         Some(unnamed) => Err(Error::from(
             fair_protocol::CallRefused::NamesNoDeliverable {
                 word: unnamed.word,
