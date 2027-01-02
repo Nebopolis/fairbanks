@@ -16,13 +16,16 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use fair_base::{DesignPath, FolderPath, Name, NodePath};
 use fair_code::ItemKey;
-use fair_lang::{Design, MadeCall, MadeLine, MadeVia};
+use fair_lang::{Design, MadeCall, MadeLine, MadeValue, MadeVia};
 
 use crate::heads::{Called, Params};
 use crate::{LeftOut, LiftError, LiftReach, LiftTie, Lifted, Unlifted};
 
 /// The std module whose `below` marks an open record, and the name its `use` line brings into a file.
 pub(crate) static BELOW_MODULE: Name = fair_base::fixed!(Name, "world");
+
+/// The std module whose `wire` and `wire_name` mark wire spellings, and the name its `use` line brings into a file.
+pub(crate) static WIRE_MODULE: Name = fair_base::fixed!(Name, "wire");
 
 /// The words of the language. Alone each is that word, so no node and no
 /// parameter is named by one; a field is, since it is read of its record.
@@ -44,6 +47,8 @@ pub(crate) struct Writer {
     keyed: BTreeMap<(FolderPath, String), Name>,
     /// The files this lift gives an import of [`BELOW_MODULE`].
     below: BTreeSet<DesignPath>,
+    /// The files this lift gives an import of [`WIRE_MODULE`].
+    wire: BTreeSet<DesignPath>,
     /// The files the design holds.
     held: BTreeSet<DesignPath>,
     /// The folders of crates the design carries, which a lift adds nothing to.
@@ -125,6 +130,7 @@ impl Writer {
             ties: BTreeMap::new(),
             keyed: BTreeMap::new(),
             below: BTreeSet::new(),
+            wire: BTreeSet::new(),
             held: design.files().paths().cloned().collect(),
             carried: BTreeSet::new(),
             refused: BTreeSet::new(),
@@ -220,6 +226,25 @@ impl Writer {
         }
         let below = NodePath::under([BELOW_MODULE.clone()], fair_base::fixed!(Name, "below"));
         Some(MadeVia::new(below, Vec::new()))
+    }
+
+    /// A `std.wire` mark (`wire.wire` or `wire.wire_name`) for a declaration in `file`, importing
+    /// `std.wire` once per file; none where a node or folder hides the module's name.
+    pub(crate) fn wire_mark(
+        &mut self,
+        file: &DesignPath,
+        attr: Name,
+        items: Vec<(Name, MadeValue)>,
+    ) -> Option<MadeVia> {
+        let hidden = |at: &FolderPath| self.holds(at, &WIRE_MODULE);
+        if hidden(file.folder()) || hidden(&FolderPath::top()) {
+            return None;
+        }
+        if self.wire.insert(file.clone()) {
+            self.line(file, MadeLine::import(wire_module()));
+        }
+        let path = NodePath::under([WIRE_MODULE.clone()], attr);
+        Some(MadeVia::new(path, items))
     }
 
     /// The node of `file`'s folder that stands for the thing `wanted` names wherever it is written:
@@ -376,7 +401,8 @@ impl Names {
     fn of(design: &Design) -> Names {
         let mut names = Names {
             taken: BTreeMap::new(),
-            reserved: std::iter::once(&BELOW_MODULE)
+            reserved: [&BELOW_MODULE, &WIRE_MODULE]
+                .into_iter()
                 .chain(&WORDS)
                 .cloned()
                 .collect(),
@@ -437,6 +463,11 @@ impl Names {
 /// The module of std that declares the mark of an open record, by its path.
 pub(crate) fn below_module() -> FolderPath {
     FolderPath::of([fair_base::fixed!(Name, "std"), BELOW_MODULE.clone()])
+}
+
+/// The module of std that declares wire-spelling marks, by its path.
+pub(crate) fn wire_module() -> FolderPath {
+    FolderPath::of([fair_base::fixed!(Name, "std"), WIRE_MODULE.clone()])
 }
 
 /// The first of `wanted` that reads as a name and is `free`, else the last that reads as one with

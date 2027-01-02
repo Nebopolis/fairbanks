@@ -1564,10 +1564,11 @@ fn a_lift_writes_the_wire_case_and_names_that_serde_spells() {
          #[derive(Serialize)]\n#[serde(rename_all = \"camelCase\")]\n\
          pub struct Entry { pub max_size: u32, #[serde(rename = \"timeout_secs\")] pub timeout: u32 }\n",
     );
+    assert!(app.contains("use std.wire\n"), "{app}");
     for line in [
-        "pub enum mode = in_progress | done\n  via wire { case = kebab }\n",
-        "pub enum Plain = quiet | loud\n  via wire { case = pascal }\n",
-        "pub record entry { max_size: int, timeout: int via wire_name { name = \"timeout_secs\" } }\n  via wire { case = camel }\n",
+        "pub enum mode = in_progress | done\n  via wire.wire { case = kebab }\n",
+        "pub enum Plain = quiet | loud\n  via wire.wire { case = pascal }\n",
+        "pub record entry { max_size: int, timeout: int via wire.wire_name { name = \"timeout_secs\" } }\n  via wire.wire { case = camel }\n",
     ] {
         assert!(app.contains(line), "{line}in {app}");
     }
@@ -1580,12 +1581,13 @@ fn a_lift_names_a_renamed_variant_and_leaves_an_untagged_enum_unspelt() {
          pub enum Mode { InProgress, #[serde(rename = \"finished\")] Done }\n\
          #[derive(Serialize)]\n#[serde(untagged)]\npub enum Loose { Num, Text }\n",
     );
+    assert!(app.contains("use std.wire\n"), "{app}");
     assert!(
-        app.contains("done via wire_name { name = \"finished\" }"),
+        app.contains("done via wire.wire_name { name = \"finished\" }"),
         "{app}"
     );
-    assert!(app.contains("via wire { case = kebab }"), "{app}");
-    assert_eq!(app.matches("via wire").count(), 2, "{app}");
+    assert!(app.contains("via wire.wire { case = kebab }"), "{app}");
+    assert_eq!(app.matches("via wire.wire").count(), 2, "{app}");
 }
 
 #[test]
