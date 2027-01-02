@@ -1,4 +1,5 @@
 # fair
+use std.wire { name_of }
 use std.git { git, object_id_of }
 use std.observed { fact, observed }
 use std.sets
@@ -9,6 +10,7 @@ use language.base { BlobId, DesignFile, Failure, NodeKey, Oid, RepoDir, RepoPath
 use language.base { in_text_order, is_hex, is_name, is_node_key, is_plain_steps, steps_below }
 use language.ties { ConfirmedTable, TiesMerged, TiesTable, Unresolved }
 use repository.git { blob_words, gives_way_to }
+use std.paths { path }
 
 section files_at_a_revision
 
@@ -32,6 +34,7 @@ fn snapshot_at(tree: TreeId) → Snapshot = Snapshot { tree, files = files_in(tr
 pub opaque record Snapshot { tree: TreeId, files: map[RepoPath, BlobId] } where (
   files = files_in(tree)
 )
+  via met_by { answer = snapshot_at(empty_tree) }
   pub op with(self, edit: TreeEdit) → Snapshot = snapshot_with(edited(self.files, edit))
     rule with_writes_the_edit_and_nothing_else must then (
       ∀ path ∈ RepoPath

@@ -1,10 +1,13 @@
 # fair
 use std.observed { observed, reporter }
+use std.process
 use hosting.changes { SeatId, TaskHolder }
 use hosting.project.checks { Standstill }
 use language.base { ReadKind }
 use service { HostMode }
 use std.store
+
+via process.runs
 
 section one_owner_moves_the_state
 
@@ -38,7 +41,19 @@ machine owner_turn over Owner.state on OwnerEvent initial serving terminal stopp
   serving on work_panicked → stopped do apply, save, publish, append_log, carry_events, start_work, reply
   serving on dropped → stopped do save, publish, append_log, carry_events, start_work
   rule r_work_starts_after_the_save_of_the_move_that_asked_for_it must then started ≤ saved
-  rule r_a_crash_leaves_no_unknown_work must when process_event.crashed then started' ≤ saved'
+  rule r_events_are_logged_after_the_save must then logged ≤ saved
+  rule r_a_restart_reads_the_kept_marks must when process.process_event.restarted then (
+    moved' := saved
+    ∧ shown' := saved
+    ∧ heard' := 0
+    ∧ replied' := 0
+    ∧ save_failed' := false
+    ∧ said_unsaved' := false
+    ∧ log_failed' := false
+  )
+  rule r_a_crash_leaves_no_unknown_work must when process.process_event.crashed then (
+    started' ≤ saved'
+  )
   rule r_work_whose_save_failed_starts_with_the_next_that_holds must when OwnerEvent.input then (
     ¬ save_failed' ⇒ started' = moved'
   )
@@ -53,27 +68,34 @@ machine owner_turn over Owner.state on OwnerEvent initial serving terminal stopp
   rule r_an_event_is_heard_once_it_is_kept must then heard ≤ logged
 
 effect apply writes moved
-  rule r_one_move must then moved' = moved + 1
+  rule r_one_move must then moved' := moved + 1
 effect save writes saved, save_failed, said_unsaved
   rule r_all_or_nothing must then (
     (save_failed' ∧ said_unsaved' ∧ saved' = saved) ∨ (¬ save_failed' ∧ saved' = moved)
+  )
+  rule r_save_may_hold may then (
+    save_failed' := false ∧ saved' := moved ∧ said_unsaved' := said_unsaved
   )
 effect publish writes shown
   rule r_all_is_shown_unless_the_save_failed must then (
     shown' = moved ∨ (save_failed ∧ shown' = shown)
   )
+  rule r_all_may_be_shown may then shown' := moved
 effect append_log writes logged, log_failed
   rule r_all_or_the_next_time must then (
-    (log_failed' ∧ logged' = logged) ∨ (¬ log_failed' ∧ logged' = moved)
+    match save_failed
+    | true → logged' := logged ∧ log_failed' := log_failed
+    | false → (log_failed' ∧ logged' = logged) ∨ (¬ log_failed' ∧ logged' = moved)
   )
+  rule r_log_may_hold may when ¬ save_failed then log_failed' := false ∧ logged' := moved
 effect carry_events writes heard
-  rule r_only_what_the_log_holds must then heard' = logged
+  rule r_only_what_the_log_holds must then heard' := logged
 effect start_work writes started do send(LaneEvent.sent)
   rule r_all_that_is_saved_is_started must then (
-    started' = (match save_failed | true → started | false → moved)
+    started' := (match save_failed | true → started | false → moved)
   )
 effect reply writes replied
-  rule r_all_is_replied must then replied' = moved
+  rule r_all_is_replied must then replied' := moved
 
 section the_jobs_life
 
@@ -124,23 +146,24 @@ machine job_life over Life.stage on LifeEvent initial running terminal ended
   rule r_a_finishing_job_holds_no_session must then stage ≠ running ⇒ crew = 0
 
 effect retire_crew writes crew, retired
-  rule r_each_is_retired must then crew' = 0 ∧ retired' = retired + crew
+  rule r_each_is_retired must then crew' := 0 ∧ retired' := retired + crew
 effect retire_when_finishing writes crew, holds_checkout
   rule r_a_start_goes_on_with_the_finish must then (
-    holds_checkout' ∧ (stage = finishing ⇒ crew' = 0) ∧ (stage ≠ finishing ⇒ crew' = crew)
+    holds_checkout' := true ∧ crew' := (match stage = finishing | true → 0 | false → crew)
   )
 effect retire_late writes retired
-  rule r_a_late_session_goes_too must then retired' = retired + 1
+  rule r_a_late_session_goes_too must then retired' := retired + 1
 effect hold_session writes crew
-  rule r_one_more must then crew' = crew + 1
+  rule r_one_more must then crew' := crew + 1
 effect drop_refs writes keeps_refs
-  rule r_refs_go must then ¬ keeps_refs'
+  rule r_refs_go must then keeps_refs' := false
 effect leave_some_refs writes keeps_refs
   rule r_a_finish_may_stop_after_the_refs_go must then keeps_refs' ⇒ keeps_refs
+  rule r_a_finish_may_leave_refs_as_they_were may then keeps_refs' := keeps_refs
 effect say_it_failed writes failure_said
-  rule r_said must then failure_said'
+  rule r_said must then failure_said' := true
 effect release_checkout writes holds_checkout
-  rule r_the_checkout_goes_last must then ¬ keeps_refs ∧ ¬ holds_checkout'
+  rule r_the_checkout_goes_last must then ¬ keeps_refs ∧ holds_checkout' := false
 
 section slow_work_runs_on_lanes
 
@@ -181,13 +204,13 @@ machine lane_running over LaneQueue.state on LaneEvent initial empty
   rule r_a_thread_lives_while_its_lane_has_work must then threads = 1 ⇔ state = draining
 
 effect start_thread writes threads
-  rule r_one_starts must then threads' = threads + 1
+  rule r_one_starts must then threads' := threads + 1
 effect end_thread writes threads
-  rule r_it_ends must then threads' = threads - 1
+  rule r_it_ends must then threads' := threads - 1
 effect wait_in_turn writes waiting
-  rule r_waits must then waiting' = waiting + 1
+  rule r_waits must then waiting' := waiting + 1
 effect run_next writes waiting
-  rule r_runs must then waiting > 0 ∧ waiting' = waiting - 1
+  rule r_runs must then waiting > 0 ∧ waiting' := waiting - 1
 
 section a_read_asked_again_replaces_the_older
 
@@ -215,19 +238,17 @@ enum NoticeEvent =
   | look { found: Standstill? } via observed { by = reporter.system }
   | person_stops_it via observed { by = reporter.operator }
 
-record StandstillNotice { state: NoticeState, told_of: Standstill?, raised: int } where (
-  state = NoticeState.open ⇔ told_of ≠ none
-)
+record StandstillNotice { state: NoticeState, told_of: Standstill?, raised: int }
 
 fn says_the_same(said: Standstill?, found: Standstill?) → bool = (
   match (said, found) | (@s, @f) when s ≠ none ∧ f ≠ none → f.is_same(s) | _ → false
 )
 
 effect raise(found: Standstill?) writes told_of, raised
-  rule r_one_more_notice must then told_of' = found ∧ raised' = raised + 1
+  rule r_one_more_notice must then told_of' := found ∧ raised' := raised + 1
 
 effect close writes told_of
-  rule r_nothing_is_said_of_it must then told_of' = none
+  rule r_nothing_is_said_of_it must then told_of' := none
 
 machine standstill_notice over StandstillNotice.state on NoticeEvent initial quiet
   quiet on look { @found }
@@ -239,6 +260,7 @@ machine standstill_notice over StandstillNotice.state on NoticeEvent initial qui
     | else → stay do raise(found)
   open on person_stops_it → quiet do close
   quiet on person_stops_it → stay
+  rule r_an_open_notice_names_the_standstill must then state = NoticeState.open ⇔ told_of ≠ none
   rule r_a_person_hears_why_each_check_stands_still must when look { @found } ∧ found ≠ none then (
     state' = NoticeState.open ∧ (raised' > raised ∨ says_the_same(told_of, found))
   )

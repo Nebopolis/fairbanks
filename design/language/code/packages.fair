@@ -219,11 +219,11 @@ pub opaque record ManifestText { depends: list[Dependency], members: list[RepoDi
     members = []
   }
   pub op set_members(self, members: list[RepoDir]) writes self.members
-    rule members_are_the_ones_given must then self.members' = members
+    rule members_are_the_ones_given must then self.members' := members
   pub op set_path_dependencies(self, deps: map[CrateName, RepoDir]) writes self.depends
     rule path_dependencies_become_the_ones_given must then (
       self.depends'
-      = placed_dependencies(self.depends, deps) ++ missing_dependencies(self.depends, deps)
+      := placed_dependencies(self.depends, deps) ++ missing_dependencies(self.depends, deps)
     )
 
 fn from_a_registry(versions: list[(CrateName, text)]) → list[Dependency] = (

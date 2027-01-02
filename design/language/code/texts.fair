@@ -69,8 +69,14 @@ pub fn kept_citations(file: ReadFile, kept: set[text]) → list[KeptCitation] = 
 section names_a_text_brings_in
 
 pub record CodeImport { path: list[text], name: text? } where path = [] ⇒ name = none
-pub fn imports(raw: text) → list[CodeImport] ∈ list[CodeImport]
+pub fn imports(raw: text) → list[CodeImport] ∈ list[CodeImport] where (
+  ¬ strings.contains(raw, "use") ∧ ¬ strings.contains(raw, "extern") ⇒ self = []
+)
   via observed.observed { of = parser }
+  via observed.fact {
+    of = parser,
+    source = "tree-sitter-rust extracts imports only from use_declaration and extern_crate_declaration"
+  }
 rule text_that_writes_no_use_imports_nothing must then (
   ∀ raw ∈ text
   · ¬ strings.contains(raw, "use") ∧ ¬ strings.contains(raw, "extern") ⇒ imports(raw) = []

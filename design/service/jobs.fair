@@ -1,11 +1,15 @@
 # fair
+use std.wire { wire }
 use std.observed { observed }
+use std.process
 use std.sets
 use std.store
 use std.strings
 use hosting.layers { Active }
 use hosting.project.checks { CheckCall }
+use repository.checkout { runtime_dir }
 use workers.agent { SessionId }
+use std.paths { join_path, path, path_of, path_text, under }
 
 section where_a_job_stands
 
@@ -62,7 +66,6 @@ pub fn standing_at(connect: Result[HostClient?, Error]) → JobStanding = standi
 
 section the_records_a_job_keeps
 
-store.dir runtime_dir { path = ".fairbanks" }
 store.file sessions_file {
   path = "sessions.json",
   under = runtime_dir,
@@ -94,16 +97,17 @@ enum end_event =
   | unpark { removed: bool } via observed
 
 pub component OnDisk
+  via process.runs
   var held: Parked?
   var listed: list[JobSession]
   effect record_sessions(sessions: list[JobSession]) writes listed, sessions_file
-    rule r_the_list_is_written_whole must then listed' = sessions ∧ store.write(sessions_file)
+    rule r_the_list_is_written_whole must then listed' := sessions ∧ store.write(sessions_file)
   effect write_parked(workers: list[SessionId], state: ParkState) writes held, parked_file
     rule r_a_record_is_written_whole must then (
-      held' = Parked { workers, state } ∧ store.write(parked_file)
+      held' := Parked { workers, state } ∧ store.write(parked_file)
     )
   effect remove_parked writes held
-    rule r_no_record_is_no_park must then held' = none
+    rule r_no_record_is_no_park must then held' := none
   machine job_park over job_end.stage on end_event initial running
     running, parking, parked on park { @workers, @wrote }
       | wrote → parking do write_parked(workers, ParkState.parking)
@@ -135,13 +139,16 @@ section the_jobs_of_this_machine
 pub enum SessionFile = reached_hosts | feed_lock
 
 pub opaque record UserDir { state: path, config: path? = none, orchestrator_env: text? = none }
-  pub op link(self, root: path) → path = join_path(self.state, "job-" ++ job_hash(root).hash.hex)
+  pub op link(self, root: path) → path = join_path(
+    self.state,
+    path_of("job-" ++ job_hash(root).hash.hex)
+  )
   pub op session_file(self, digest: text, file: SessionFile) → path
     | @dir, @digest, SessionFile.reached_hosts → join_path(
       dir.state,
-      "person-" ++ digest ++ ".json"
+      path_of("person-" ++ digest ++ ".json")
     )
-    | @dir, @digest, SessionFile.feed_lock → join_path(dir.state, "feed-" ++ digest)
+    | @dir, @digest, SessionFile.feed_lock → join_path(dir.state, path_of("feed-" ++ digest))
 
 pub fn orchestrator(dir: UserDir, configured: (list[text] where self ≠ [])?, root: path) → list[
   text

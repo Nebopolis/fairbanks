@@ -1,8 +1,10 @@
 # fair
-use std.git { git }
+use std.wire { wire_name }
+use std.git { git, kept }
 use std.observed { fact, observed }
+use std.process
 use std.sets
-use language.base { JobHash }
+use language.base { Failure, JobHash }
 use repository.git { Landing, Refusal }
 
 section what_a_land_leaves_in_refs
@@ -83,10 +85,10 @@ enum JournalEvent =
 record Entry {
   state: EntryState,
   own: bool,
-  at_commit: ReadCommit?,
-  at_onto: ViewCommit?,
-  at_landed: ViewCommit?,
-  branch: ViewCommit
+  at_commit: ReadCommit? via kept,
+  at_onto: ViewCommit? via kept,
+  at_landed: ViewCommit? via kept,
+  branch: ViewCommit via kept
 }
 
 machine land_journal over Entry.state on JournalEvent initial clear
@@ -132,6 +134,9 @@ machine land_journal over Entry.state on JournalEvent initial clear
     ) → files_of(land.landed.id) = files_of(commit.id) ∧ land.onto = onto
     | _ → true
   )
+  rule r_a_land_may_fail_in_git may when Writer.run_land then (
+    answer := failed { error = ProjectError { why = ProjectFailed.git { failure = Failure.git } } }
+  )
   rule r_a_step_begins_its_land_or_reads_it_back must when Writer.run_land then (
     match step
     | JournalStep.begin { @commit, @onto, etc } → send(
@@ -151,7 +156,7 @@ machine land_journal over Entry.state on JournalEvent initial clear
     JournalEvent.drop_begun
   )
   rule r_a_mark_says_the_branch_moved must then at_landed ≠ none ⇒ branch = at_landed
-  rule r_a_restart_reads_a_land_cut_short_at_any_step must when process_event.crashed then (
+  rule r_a_restart_reads_a_land_cut_short_at_any_step must when process.process_event.crashed then (
     at_landed' ≠ none ⇒ branch' = at_landed'
   )
   rule r_a_branch_moves_only_from_the_view_a_land_was_built_on must when begin {
@@ -230,16 +235,16 @@ fn landed_as(commit: ReadCommit) → ViewCommit ∈ ViewCommit
   via observed { of = git }
 effect point_refs(commit: ReadCommit, onto: ViewCommit) writes at_commit, at_onto, at_landed
   rule r_a_begin_drops_the_mark_of_the_land_before must then (
-    at_commit' = commit ∧ at_onto' = onto ∧ at_landed' = none
+    at_commit' := commit ∧ at_onto' := onto ∧ at_landed' := none
   )
 effect move_branch(commit: ReadCommit) writes branch
-  rule r_the_branch_moves_before_its_mark must then branch' = landed_as(commit)
+  rule r_the_branch_moves_before_its_mark must then branch' := landed_as(commit)
 effect mark_landed(commit: ReadCommit) writes at_landed
-  rule r_the_mark_names_where_the_branch_went must then at_landed' = landed_as(commit)
+  rule r_the_mark_names_where_the_branch_went must then at_landed' := landed_as(commit)
 effect forget writes at_commit, at_onto
-  rule r_the_refs_that_began_it_go must then at_commit' = none ∧ at_onto' = none
+  rule r_the_refs_that_began_it_go must then at_commit' := none ∧ at_onto' := none
 effect drop_all writes at_commit, at_onto, at_landed
-  rule r_all_three_go must then at_commit' = none ∧ at_onto' = none ∧ at_landed' = none
+  rule r_all_three_go must then at_commit' := none ∧ at_onto' := none ∧ at_landed' := none
 
 fn held_refs(job: JobHash, entry: JournalEntry) → Entry ∈ Entry where (
   self.own ⇔ entry = JournalEntry.own

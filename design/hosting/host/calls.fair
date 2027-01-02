@@ -56,15 +56,15 @@ machine check_call over CheckCall.state on CheckCallEvent initial waiting termin
   rule r_every_workers_result_is_evidence must when run_ended ∧ is_worker then evidence'
 
 effect forget_stall writes heard_stall
-  rule r_a_later_standstill_is_told_too must then ¬ heard_stall'
+  rule r_a_later_standstill_is_told_too must then heard_stall' := false
 effect keep_evidence writes evidence
-  rule r_is_evidence must then evidence' = (evidence ∨ is_worker)
+  rule r_is_evidence must then evidence' := (evidence ∨ is_worker)
 effect say_it_is_gone writes told
   rule r_a_worker_hears_that_it_is_gone must then (
-    told' = (told ∨ (is_worker ∧ ¬ serves_itself ∧ ¬ asked_again))
+    told' := (told ∨ (is_worker ∧ ¬ serves_itself ∧ ¬ asked_again))
   )
 effect tell_worker writes told
-  rule r_is_told must then told'
+  rule r_is_told must then told' := true
 
 section external_slots
 
@@ -145,21 +145,22 @@ machine external_slot over ExternalSlot.state on SlotEvent initial closed otherw
   rule r_a_bound_worker_has_its_worktree must then state = bound ⇒ worktree
 
 effect hold_worker writes worker
-  rule r_held must then worker'
+  rule r_held must then worker' := true
 effect let_worker_go writes worker
-  rule r_gone must then ¬ worker'
+  rule r_gone must then worker' := false
 effect keep_edits writes edits_kept
-  rule r_kept must then edits_kept'
+  rule r_kept must then edits_kept' := true
 effect drain_notices writes notices
-  rule r_said_once must then ¬ notices'
+  rule r_said_once must then notices' := false
 effect note_retired writes notices
-  rule r_next_poll_says_so must then notices'
+  rule r_next_poll_says_so must then notices' := true
 effect make_worktree writes worktree, edits_kept
-  rule r_made must then worktree' ∧ ¬ edits_kept'
+  rule r_made must then worktree' := true ∧ edits_kept' := false
 effect drop_a_seats_worktree writes worktree
   rule r_a_readers_or_reviewers_may_stay must then worktree' ⇒ worktree
+  rule r_a_readers_or_reviewers_worktree_may_remain may then worktree' := worktree
 effect drop_worktree writes worktree
-  rule r_dropped must then ¬ worktree'
+  rule r_dropped must then worktree' := false
 
 enum BindRefused = already_bound | not_open | worker_bound_elsewhere | no_work_behind_it
 
@@ -278,7 +279,7 @@ machine job_parking over Parking.state on ParkEvent initial unparked
 
 effect park_between_turns writes worker_parked, overseers_run
   rule r_a_worker_in_a_turn_finishes_it must then (
-    worker_parked' = (worker_parked ∨ ¬ worker_in_turn ∨ turn_noted) ∧ ¬ overseers_run'
+    worker_parked' := (worker_parked ∨ ¬ worker_in_turn ∨ turn_noted) ∧ overseers_run' := false
   )
 effect park_what_answers writes worker_parked, overseers_run
   rule r_a_step_that_failed_may_leave_a_worker_unparked must then (
@@ -286,11 +287,15 @@ effect park_what_answers writes worker_parked, overseers_run
     ∧ (worker_parked ⇒ worker_parked')
     ∧ (worker_parked' ∧ worker_in_turn ⇒ worker_parked ∨ turn_noted)
   )
+  rule r_a_step_that_failed_may_leave_all_running may then (
+    overseers_run' := overseers_run ∧ worker_parked' := worker_parked
+  )
 effect park_worker writes worker_in_turn, worker_parked
-  rule r_parked_as_its_turn_ends must then ¬ worker_in_turn' ∧ worker_parked'
+  rule r_parked_as_its_turn_ends must then worker_in_turn' := false ∧ worker_parked' := true
 effect note_turn writes turn_noted
-  rule r_noted must then turn_noted'
+  rule r_noted must then turn_noted' := true
 effect forget_notes writes turn_noted, worker_parked
   rule r_a_start_forgets_the_notes_and_parks_nobody must then (
-    ¬ turn_noted' ∧ (worker_parked' ⇒ worker_parked)
+    turn_noted' := false ∧ (worker_parked' ⇒ worker_parked)
   )
+  rule r_a_start_may_keep_parked_state may then worker_parked' := worker_parked

@@ -4,6 +4,7 @@ use std.observed { observed }
 use std.sets
 use std.strings { ends_with }
 use language.base { CommitId, RepoDir, RepoEntry, RepoPath }
+use std.paths { path }
 
 section which_layout_a_checkout_has
 
@@ -187,6 +188,12 @@ machine starting over Starting.state on StartEvent initial opened terminal taken
     | @started ∈ Started → started.first_tip = none
     | _ → true
   )
+  rule r_a_start_may_refuse_detached_head may when Writer.start then (
+    answer
+    := refused {
+      error = ProjectError { why = ProjectFailed.refused { why = ProjectRefused.detached_head } }
+    }
+  )
   rule r_a_tooled_start_takes_what_it_prepared must when Writer.start then (
     match answer
     | @started ∈ Started when started.repository.layout is tooled → send(StartEvent.take)
@@ -200,12 +207,12 @@ machine starting over Starting.state on StartEvent initial opened terminal taken
   )
 
 effect make_objects writes made
-  rule r_objects_are_made_beside_the_store must then made'
+  rule r_objects_are_made_beside_the_store must then made' := true
 effect store_objects writes stored
-  rule r_the_writer_stores_them must then stored'
+  rule r_the_writer_stores_them must then stored' := true
 effect move_design_refs writes refs_moved
-  rule r_the_design_refs_name_what_it_starts_from must then refs_moved'
+  rule r_the_design_refs_name_what_it_starts_from must then refs_moved' := true
 effect hide_local_files writes hidden
-  rule r_gits_exclude_file_names_them must then hidden'
+  rule r_gits_exclude_file_names_them must then hidden' := true
 effect lay_design writes laid
-  rule r_the_checkout_holds_the_design must then laid'
+  rule r_the_checkout_holds_the_design must then laid' := true

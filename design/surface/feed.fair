@@ -144,25 +144,25 @@ fn host_sends(speaker: Speaker, event: Event) → bool ∈ bool where self ⇔ e
   via fact { of = job_host, source = "fair-host, Feeds.send" }
 
 effect hear_it writes heard, waiting
-  rule heard_now must then heard' ∧ waiting' = []
+  rule heard_now must then heard' := true ∧ waiting' := []
 effect keep_for_after(event: Event) writes waiting
-  rule it_waits_its_turn must then waiting' = waiting ++ [event]
+  rule it_waits_its_turn must then waiting' := waiting ++ [event]
 effect deliver_missed(missed: list[Event]) writes mark, waiting do Runtime.deliver(
   after_catching_up(job, mark, missed, waiting, speaker)
 )
   rule missed_events_are_marked must then (
-    mark' = later(later(mark, newest(missed)), newest(waiting)) ∧ waiting' = []
+    mark' := later(later(mark, newest(missed)), newest(waiting)) ∧ waiting' := []
   )
 effect deliver_raised(event: Event) writes mark do Runtime.deliver(
   [FeedLine.event { job, id = event.id() }]
 )
-  rule a_raised_event_is_marked must then mark' = event.id()
+  rule a_raised_event_is_marked must then mark' := event.id()
 effect say_what_the_host_told(line: text) do Runtime.deliver([FeedLine.told { line }])
 effect say_unsaved do Runtime.deliver([FeedLine.note { job, note = FeedNote.unsaved }])
 effect say_host_stopped writes heard do Runtime.deliver(
   [FeedLine.note { job, note = FeedNote.host_stopped }]
 )
-  rule said_once must then ¬ heard'
+  rule said_once must then heard' := false
 
 machine follower of feed over Follower.state on HostHeard initial away terminal left, broken otherwise stay
   away on looked { @answers, @wanted, @delivers }

@@ -3,6 +3,7 @@ use std.git { git }
 use std.observed { fact, observed }
 use std.sets
 use language.base { BlobId, CommitId, RepoPath, TreeId }
+use std.paths { path }
 
 section the_steps_of_a_land
 
@@ -51,33 +52,42 @@ record LandWrites {
 }
 
 effect write_tracked writes tracked
-  rule the_two_way_checkout_moves_every_tracked_file must then tracked' = Written.whole
+  rule the_two_way_checkout_moves_every_tracked_file must then tracked' := Written.whole
 effect cut_tracked writes tracked
   rule a_git_killed_in_its_checkout_leaves_files_half_moved must then (
     tracked' ∈ { tracked, Written.partly }
   )
+  rule a_git_killed_in_its_checkout_may_leave_tracked_as_it_was may then tracked' := tracked
 effect write_files writes files
-  rule each_file_written_is_kept_for_the_restore must then files'
+  rule each_file_written_is_kept_for_the_restore must then files' := true
 effect write_lines writes lines
-  rule each_line_added_is_kept_for_the_restore must then lines'
+  rule each_line_added_is_kept_for_the_restore must then lines' := true
 effect write_refs writes refs
-  rule the_branch_moves_with_every_ref must then refs' = Written.whole
+  rule the_branch_moves_with_every_ref must then refs' := Written.whole
 effect cut_refs writes refs
   rule a_transaction_cut_short_keeps_the_refs_it_moved must then (
     refs' ∈ { Written.untouched, Written.partly }
   )
+  rule a_transaction_cut_short_may_leave_refs_untouched may then refs' := Written.untouched
 effect fail_for(cause: Unmoved) writes why
-  rule a_land_remembers_why_it_did_not_move must then why' = cause
+  rule a_land_remembers_why_it_did_not_move must then why' := cause
 effect cut_restore writes tracked, files, lines
   rule a_restore_cut_short_leaves_any_part must then (files' ⇒ files) ∧ (lines' ⇒ lines)
+  rule a_restore_cut_short_may_leave_all_as_it_was may then (
+    tracked' := tracked ∧ files' := files ∧ lines' := lines
+  )
 effect take_back_files writes tracked, files
-  rule a_checkout_cut_short_is_taken_back_too must then ¬ files' ∧ tracked' = Written.untouched
+  rule a_checkout_cut_short_is_taken_back_too must then (
+    files' := false ∧ tracked' := Written.untouched
+  )
 effect take_back_what_is_known writes tracked, files
   rule an_undo_may_leave_a_file_half_written_that_reads_as_an_edit must then (
-    ¬ files' ∧ (tracked' = Written.untouched ∨ (tracked = Written.partly ∧ tracked' = tracked))
+    files' := false
+    ∧ (tracked' = Written.untouched ∨ (tracked = Written.partly ∧ tracked' = tracked))
   )
+  rule an_undo_may_take_back_every_tracked_file may then tracked' := Written.untouched
 effect take_back_lines writes lines
-  rule the_exclude_file_loses_what_it_gained must then ¬ lines'
+  rule the_exclude_file_loses_what_it_gained must then lines' := false
 
 machine land_steps over LandWrites.step on LandEvent initial checking terminal landed, refused, stale, failed, undone otherwise stay
   checking on checked { @on_branch, @in_the_way, @edited }

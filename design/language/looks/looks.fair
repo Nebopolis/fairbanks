@@ -196,14 +196,14 @@ component table
       ∧ (other_look(row.truth) = base ⇒ row.look' = row.look)
     )
   effect set_node(node: Node) writes row.truth.node
-    rule q1 must then row.truth.node' = node
+    rule q1 must then row.truth.node' := node
   effect reword(node: Node) writes row.truth.node, row.truth.agreed, row.look
     rule q2 must then (
-      row.truth.node' = node
-      ∧ row.look' = moved_along(row.look, row.truth.node, node)
+      row.truth.node' := node
+      ∧ row.look' := moved_along(row.look, row.truth.node, node)
       ∧ (
         row.truth.agreed'
-        = (
+        := (
           row.truth.agreed
           ∪ (
             each seen ∈ row.truth.agreed
@@ -214,23 +214,25 @@ component table
       )
     )
   effect set_code(code: Code) writes row.truth.code
-    rule q3 must then row.truth.code' = code
+    rule q3 must then row.truth.code' := code
   effect set_at(at: Place?) writes row.truth.at, row.due
-    rule q4 must then row.truth.at' = at ∧ row.due'
+    rule q4 must then row.truth.at' := at ∧ row.due' := true
   effect look_now(code: Code) writes row.look, row.truth.agreed
     rule q5 must then (
-      row.look' = Look { node = row.truth.node, code }
-      ∧ row.truth.agreed' = row.truth.agreed ∪ { row.look' }
+      row.look' := Look { node = row.truth.node, code }
+      ∧ row.truth.agreed' := row.truth.agreed ∪ { Look { node = row.truth.node, code } }
     )
   effect stamp writes row.look
-    rule q10 must then row.look' = Look { node = row.truth.node, code = row.truth.code }
+    rule q10 must then row.look' := Look { node = row.truth.node, code = row.truth.code }
   effect nothing_due writes row.due
-    rule q6 must then ¬ row.due'
+    rule q6 must then row.due' := false
   effect go writes row.at, row.due
-    rule q7 must then row.at' = found(row.truth, row.at, row.names_item) ∧ ¬ row.due'
+    rule q7 must then row.at' := found(row.truth, row.at, row.names_item) ∧ row.due' := false
   effect settle(at: Place) writes row.at, row.due, row.look
     rule q8 must then (
-      row.at' = at ∧ ¬ row.due' ∧ row.look' = (match at = row.at | true → row.look | false → none)
+      row.at' := at
+      ∧ row.due' := false
+      ∧ row.look' := (match at = row.at | true → row.look | false → none)
     )
   effect merge(
     base: Look[Node, Code]?,
@@ -240,7 +242,14 @@ component table
   ) writes row.look
     rule q9 must then (
       row.look'
-      = merged_look(base, row.look, other_look(row.truth), own_reworded, other_reworded, other_wins)
+      := merged_look(
+        base,
+        row.look,
+        other_look(row.truth),
+        own_reworded,
+        other_reworded,
+        other_wins
+      )
     )
 
 flow design → table { event.rewritten, event.reworded }

@@ -5,6 +5,7 @@ use hosting.layers { PartRead }
 use language.base { NodeKey }
 use language.code { ItemKind }
 use language.ties { CodeRole }
+use std.paths { path, under }
 
 section module_order
 
@@ -134,7 +135,7 @@ rule r_a_crate_waits_on_all_it_and_its_workspace_build_on must then (
 
 enum OutsideWait = upstream_crates | first_tests | covering_pages
 
-fn waits_outside(layer: CodeLayer, tests_come_first: bool) → set[OutsideWait]
+fn outside_waits(layer: CodeLayer, tests_come_first: bool) → set[OutsideWait]
   | CodeLayer.skeleton, _ → { OutsideWait.upstream_crates }
   | CodeLayer.bodies, true → { OutsideWait.upstream_crates, OutsideWait.first_tests }
   | CodeLayer.bodies, false → { OutsideWait.upstream_crates }
@@ -148,7 +149,7 @@ rule r_words_in_the_code_follow_the_pages_that_cover_it must then (
   ∀ l ∈ CodeLayer
   · (
     CodeChange.comment ∈ l.may_change() ∧ CodeChange.code ∉ l.may_change()
-    ⇒ waits_outside(l, true) = { OutsideWait.covering_pages }
+    ⇒ outside_waits(l, true) = { OutsideWait.covering_pages }
   )
 )
 
