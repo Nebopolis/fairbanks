@@ -262,7 +262,7 @@ const fn prover_limits(
 }
 
 /// The refusal of `words`, which name no `wanted`.
-fn no_such(text: &str, wanted: Wanted) -> ProjectError {
+pub(crate) fn no_such(text: &str, wanted: Wanted) -> ProjectError {
     ProjectError(ProjectFailed::NoSuch {
         words: text.to_owned(),
         wanted,
@@ -309,23 +309,14 @@ impl ProjectAt<'_> {
                 shown: Exports::Heads,
             }),
             ToolOp::Shape { scope, list } => design(Query::Shape {
-                region: scope
-                    .as_ref()
-                    .map(|scope| self.region(scope))
-                    .transpose()?
-                    .flatten(),
+                region: self.region_of(scope.as_ref())?,
                 list: *list,
             }),
             ToolOp::Untyped { list } => design(Query::Untyped { list: *list }),
-            ToolOp::Costs { scope } => Asked::Costs(
-                scope
-                    .as_ref()
-                    .map(|scope| self.region(scope))
-                    .transpose()?
-                    .flatten(),
-            ),
+            ToolOp::Costs { scope } => Asked::Costs(self.region_of(scope.as_ref())?),
             ToolOp::Diff { after } => design(Query::Diff(load_design(after, opening)?)),
             ToolOp::Same { base } => Asked::Same(base.clone()),
+            ToolOp::Poke { words } => Asked::Poke(words.clone()),
             ToolOp::Open => design(Query::Open),
             ToolOp::Ties { node } => Asked::Read(ProjectQuery::Ties(self.key(node)?)),
             ToolOp::Facts { node } => Asked::Read(ProjectQuery::Facts(self.key(node)?)),
@@ -403,6 +394,11 @@ impl ProjectAt<'_> {
         let words = scope.to_string();
         let region = (self.design.region(&words)).map_err(|_| no_such(&words, Wanted::Region))?;
         Ok((!region.is_whole()).then_some(region))
+    }
+
+    /// The region `scope` names, or `None` for the whole design, which no scope names too.
+    fn region_of(&self, scope: Option<&NamedScope>) -> Result<Option<Region>, ProjectError> {
+        scope.map_or(Ok(None), |scope| self.region(scope))
     }
 
     /// The file of a deliverable whose places are code files that `file`
@@ -724,6 +720,7 @@ impl Folder {
                 ..
             } => reached(&request),
             Asked::Same(base) => self.same(&at, base.as_deref(), opening)?,
+            Asked::Poke(words) => self.poke(&at, &words, opening)?,
             Asked::Reach { edit: None, base } => {
                 let before = match self.before(base.as_deref(), opening)? {
                     Ok(before) => before,
@@ -780,7 +777,7 @@ impl Folder {
     }
 
     /// The design before a change, with its ties table: that of the folder `base`, or where the branch forked.
-    fn before(
+    pub(crate) fn before(
         &self,
         base: Option<&Path>,
         opening: &Opening,

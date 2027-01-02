@@ -227,14 +227,6 @@ impl Folder {
         todo!()
     }
 
-    /// The design kept in this folder where the checkout that holds it forked from the default line, read over the opening's language, or why there is no base design (outside a git repository, outside the repository's tree, no commits yet, no default branch, no shared history, or a design file at the fork that does not read by its files' fault).
-    ///
-    /// # Errors
-    /// When git fails.
-    pub fn fork_base(&self, opening: &Opening) -> Result<Result<Design, NoBase>, ProjectError> {
-        todo!()
-    }
-
     /// The design where the checkout's branch forked, with its ties table, or why there is none.
     pub(crate) fn fork_before(
         &self,

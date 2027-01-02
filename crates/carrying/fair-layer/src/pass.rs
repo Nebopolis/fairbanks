@@ -221,11 +221,11 @@ const READERS: [(UnitKey, &str); 2] = [
     (fair_base::fixed!(UnitKey, "loopholes"), LOOPHOLES),
 ];
 
-/// What the reader asks who wants to rely on the design.
-const QUESTIONS: &str = "Read it as somebody who has to rely on it and knows only what it says. Write down the questions that this person brings: what happens when, who may, how many, in which order, what is left after a failure, who finds out. Then look for each answer in the design. A question it cannot answer, or answers in two ways, is a finding. So is a person, a machine or an outside system that takes part and is not there, a thing it takes for true with nothing that says so, and a claim about the world that the sources you can read contradict.";
+/// What the reader asks who wants to rely on the design: the steps of the plugin's `questioner`.
+const QUESTIONS: &str = include_str!("questions.md");
 
 /// What the reader asks who wants to get away with the wrong thing.
-const LOOPHOLES: &str = "Read it as somebody who builds the wrong thing from it and wants nobody to notice. For each operation, rule and state, look for what still satisfies every line and lets somebody down: an operation that does nothing and answers that all went well, a rule that holds since its condition never does, a state that nothing enters or leaves, a limit that nothing keeps, two people who act at once, a failure halfway. The design tool runs it for you: ask it for a run, or whether a claim holds, before you say that it does not. Each such thing is a finding. So is a part that nobody would miss if it were gone.";
+const LOOPHOLES: &str = "Read it as somebody who builds the wrong thing from it and wants nobody to notice. For each operation, rule and state, look for what still satisfies every line and lets somebody down: an operation that does nothing and answers that all went well, a rule that holds since its condition never does, a state that nothing enters or leaves, a limit that nothing keeps, two people who act at once, a failure halfway. Each such thing is a finding. So is a part that nobody would miss if it were gone. Ask the design tool to `poke` the nodes you suspect. It lists the small changes that no rule notices, and each is a place to look: it is a finding only where such a change lets somebody down.";
 
 /// What the earlier rounds of a run of work on a design did.
 #[derive(Clone, Debug, Default)]
@@ -486,5 +486,16 @@ impl Batch {
     #[must_use]
     pub fn reworks(&self) -> Option<&BTreeMap<NodeKey, ShortHash>> {
         (self.about()).filter(|_| self.design_work() == Some(DesignWork::Rework))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::QUESTIONS;
+
+    #[test]
+    fn a_reader_of_a_critique_asks_what_the_plugins_questioner_asks() {
+        let questioner = include_str!("../../../../plugin/agents/questioner.md");
+        assert!(questioner.contains(QUESTIONS));
     }
 }
