@@ -37,7 +37,8 @@ pub use layers::Layers;
 pub use record::CarriedOutput;
 pub use record::{CarryRecord, LayerUnit, engine_files};
 pub use rows::{
-    Row, RowCounts, RowId, RowKinds, Rows, RowsPage, RowsRead, UnreadRow, kinds, row_of_noted,
+    LeftTo, Row, RowCounts, RowId, RowKinds, Rows, RowsPage, RowsRead, UnreadRow, kinds,
+    row_of_noted,
 };
 
 pub use stage::TreeKey;

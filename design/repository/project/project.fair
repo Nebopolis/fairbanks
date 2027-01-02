@@ -62,11 +62,18 @@ pub opaque record Repository {
     on_line(self, id_of(named.named), named.named)
   )
   pub op reach(self, commit: OnLine) → DefaultReach = reached(self.defaults, commit)
-  pub op unread_since(self, tip: ViewCommit, head: ViewCommit) → Result[Unlanded, ProjectError] = (
+  pub op unread_since(self, tip: ViewCommit, head: ViewCommit) → Result[
+    Unlanded,
+    ProjectError
+  ] = self.unread_with(tip, head, {})
+  pub op unread_with(self, tip: ViewCommit, head: ViewCommit, waiting: set[CommitId]) → Result[
+    Unlanded,
+    ProjectError
+  ] = (
     match (split(self.layout, tip), split(self.layout, head))
     | (@from, @to) when from ≠ none ∧ to ≠ none → Result.ok {
       value = Unlanded {
-        commits = unread_between(self.layout, from, to),
+        commits = unread_between(self.layout, from, to, described ∖ waiting),
         old = each one ∈ left_behind(from.code, to.code) · ProjectCommit { id = id_of(one.commit) },
         design_ahead = (
           self.layout is tooled

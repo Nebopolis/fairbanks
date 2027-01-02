@@ -5,7 +5,7 @@
 //! agreement gives and those a settle found unstamped. Rows come to wait only through the engine's own values,
 //! and a rows commit's land stops exactly the ones it carried from waiting.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use fair_base::{BlobId, NodeKey, RepoPath, ShortHash};
 use serde::{Deserialize, Serialize};
@@ -23,6 +23,9 @@ pub struct RowNote(pub(crate) Row);
 pub(crate) struct Waiting {
     rows: Vec<Row>,
     closes: BTreeMap<RowId, fair_base::SentWords>,
+    /// The left-out rows whose edit the follow read and which asks nothing of it.
+    #[serde(default)]
+    taken: BTreeSet<RowId>,
     kept: BTreeMap<RepoPath, Option<BlobId>>,
     /// Each node a person agreed its code carries as it stands, with the fold it was agreed at.
     #[serde(default)]
@@ -40,6 +43,7 @@ impl Waiting {
     pub(crate) fn is_empty(&self) -> bool {
         self.rows.is_empty()
             && self.closes.is_empty()
+            && self.taken.is_empty()
             && self.kept.is_empty()
             && self.agreed.is_empty()
             && self.same.is_empty()
@@ -81,10 +85,14 @@ impl Waiting {
         &self.kept
     }
 
-    /// Adds each of `rows` that does not wait already; a later row of an id in place of an earlier.
+    /// Adds each of `rows` that does not wait already; a later row of an id in place of an earlier, but for one that an earlier row covers.
     pub(crate) fn add(&mut self, rows: impl IntoIterator<Item = Row>) {
         for row in rows {
-            if !self.rows.contains(&row) {
+            if !self
+                .rows
+                .iter()
+                .any(|waits| *waits == row || waits.covers(&row))
+            {
                 self.rows.retain(|waits| waits.id() != row.id());
                 self.rows.push(row);
             }
@@ -96,7 +104,9 @@ impl Waiting {
         for row in &self.rows {
             rows.add(row.clone(), kinds);
         }
-        rows.close(&self.closes)
+        let mut closed = rows.close(&self.closes);
+        closed.extend(rows.take(&self.taken));
+        closed
     }
 
     /// Adds the rows of `notes`.
@@ -107,6 +117,11 @@ impl Waiting {
     /// Adds each close of `closes`.
     pub(crate) fn close(&mut self, closes: Vec<(RowId, fair_base::SentWords)>) {
         self.closes.extend(closes);
+    }
+
+    /// Takes the left-out rows `rows` off the open ones, since this host read their edit.
+    pub(crate) fn take(&mut self, rows: impl IntoIterator<Item = RowId>) {
+        self.taken.extend(rows);
     }
 
     /// Keeps the hand edit of `path` at `blob`, as the follow read it.
@@ -123,6 +138,7 @@ impl Waiting {
     pub(crate) fn landed(&mut self, carried: &RowsCarried) {
         self.rows.retain(|row| !carried.rows.contains(row));
         self.closes.retain(|key, _| !carried.closes.contains(key));
+        self.taken.retain(|key| !carried.closes.contains(key));
         self.kept.retain(|path, _| !carried.kept.contains(path));
         self.agreed.retain(|node, _| !carried.agreed.contains(node));
         self.same.landed(&carried.same);
@@ -133,7 +149,7 @@ impl Waiting {
     pub(crate) fn carried(&self) -> RowsCarried {
         RowsCarried {
             rows: self.rows.clone(),
-            closes: self.closes.keys().cloned().collect(),
+            closes: (self.closes.keys().chain(&self.taken)).cloned().collect(),
             kept: self.kept.keys().cloned().collect(),
             agreed: self.agreed.keys().copied().collect(),
             same: self.same.clone(),

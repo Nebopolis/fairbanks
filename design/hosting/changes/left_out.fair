@@ -1,0 +1,55 @@
+# fair
+use hosting.layers.propagate { LeftTo }
+use language.base { CommitId, NodeKey, ShortHash }
+use std.sets { set_of }
+
+section when_an_edit_waits_for_another_host
+
+fn takes(left: LeftTo, works_on: set[NodeKey]) → bool = left.deliverable ∈ works_on
+
+fn waits(declared: bool, compared: bool, now: ShortHash?, said: ShortHash?) → bool = (
+  declared ∧ ¬ compared ∧ now ≠ said
+)
+  rule r_an_edit_taken_back_waits_for_nobody must when now = said then ¬ result
+  rule r_an_edit_of_a_deliverable_that_is_gone_waits_for_nobody must when ¬ declared then ¬ result
+
+fn covers(held: LeftTo, later: LeftTo) → bool = held.deliverable = later.deliverable
+
+fn with_row(rows: set[LeftTo], later: LeftTo) → set[LeftTo] = (
+  match (∃ held ∈ rows · covers(held, later)) | true → rows | false → rows ∪ { later }
+)
+  rule r_what_the_first_edit_found_stays must then ∀ held ∈ rows · held ∈ result
+  rule r_each_edit_has_a_row must then ∃ held ∈ result · covers(held, later)
+
+section where_a_start_reads_from
+
+record PlaceChange { parent: CommitId, was: ShortHash? }
+
+fn before_edit(newest_first: list[PlaceChange], now: ShortHash?, said: ShortHash?) → CommitId? = (
+  match (
+    now = said,
+    first(each one ∈ newest_first where one.was = said · one.parent),
+    first(each one ∈ newest_first where one.was ≠ now · one.parent)
+  )
+  | (true, _, _) → none
+  | (_, @whole, _) when whole ≠ none → whole
+  | (_, _, @newest) → newest
+)
+  rule r_a_start_reads_from_before_the_edit must when (
+    now ≠ said ∧ (∃ one ∈ set_of(newest_first) · one.was = said)
+  ) then ∃ one ∈ set_of(newest_first) · one.was = said ∧ result = one.parent
+  rule r_an_edit_whose_start_a_squash_lost_is_still_read must when (
+    now ≠ said ∧ (∃ one ∈ set_of(newest_first) · one.was ≠ now)
+  ) then result ≠ none
+
+fn start_from(
+  left: LeftTo,
+  works_on: set[NodeKey],
+  newest_first: list[PlaceChange],
+  now: ShortHash?
+) → CommitId? = (
+  match takes(left, works_on) | true → before_edit(newest_first, now, left.said) | false → none
+)
+  rule r_a_host_that_leaves_it_out_too_passes_it_over must when left.deliverable ∉ works_on then (
+    result = none
+  )

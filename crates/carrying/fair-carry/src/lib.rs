@@ -85,6 +85,8 @@ mod job;
 mod kept;
 /// A change's land.
 mod land;
+/// The hand edits a limited host leaves to the next host that works on what they change.
+mod left_out;
 /// The reads the slot asks off the owner, and the look's order.
 mod look;
 /// The mismatches a settle's runs find, and where each stands.

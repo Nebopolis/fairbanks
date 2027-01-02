@@ -7,7 +7,7 @@ use crate::error::GitResult as _;
 use crate::{
     CommitMessage, CommitText, Line, Lined, Logged, ProjectCommit, ProjectError, Repository,
 };
-use fair_base::{FileOf, RepoPath};
+use fair_base::{BlobId, FileOf, RepoPath};
 use fair_form::Format;
 
 impl<K> Logged<ProjectCommit<K>> {
@@ -136,6 +136,20 @@ impl Repository {
             return Ok(FileOf::Absent);
         };
         git.read::<F>(&file.blob).git()
+    }
+
+    /// The blob at `path` as a commit of a line holds it, or `None`.
+    ///
+    /// # Errors
+    /// When git fails.
+    pub fn blob_in<K: Line>(
+        &self,
+        commit: &ProjectCommit<K>,
+        path: &RepoPath,
+    ) -> Result<Option<BlobId>, ProjectError> {
+        let git = &self.reader.git;
+        let file = git.file_at(&git.tree_of(commit.id()).git()?, path).git()?;
+        Ok(file.map(|file| file.blob))
     }
 
     /// A commit's message, read as its line holds it.

@@ -106,6 +106,26 @@ impl Repository {
         }
     }
 
+    /// The view that lays `laid`'s code commit and design commit: natively, where both are of one line, the older of the two.
+    ///
+    /// # Errors
+    /// When git fails.
+    pub fn lay(&self, laid: Laid) -> Result<ViewCommit, ProjectError> {
+        let git = &self.reader.git;
+        match &self.layout {
+            Layout::Native => {
+                let (code, design) = (laid.code.id(), laid.design.id());
+                let older = if git.is_ancestor(design, code).git()? {
+                    design
+                } else {
+                    code
+                };
+                Ok(ProjectCommit::of(older.clone()))
+            }
+            Layout::Tooled(local) => local.view(git, laid),
+        }
+    }
+
     /// The tree of the code `read` holds, which keys what is read of its code alone, as an index: in tooled mode its code commit's tree, and natively its tree without the design folder and the shared folder.
     ///
     /// # Errors
@@ -233,6 +253,19 @@ impl Repository {
         tip: &ViewCommit,
         head: &ViewCommit,
     ) -> Result<Unlanded, ProjectError> {
+        self.unread_with(tip, head, &BTreeSet::new())
+    }
+
+    /// [`Repository::unread_since`], with each code commit that changed a file of `waiting` unread too where the design main describes it: it holds an edit that the host of that design left out.
+    ///
+    /// # Errors
+    /// When git fails.
+    pub fn unread_with(
+        &self,
+        tip: &ViewCommit,
+        head: &ViewCommit,
+        waiting: &BTreeSet<RepoPath>,
+    ) -> Result<Unlanded, ProjectError> {
         let (from, to) = (self.laid(tip)?, self.laid(head)?);
         let (base, old, behind) = side(self, &from.code, &to.code)?;
         match &self.layout {
@@ -250,15 +283,23 @@ impl Repository {
                 let mut own: BTreeSet<CodeCommit> = (logged.iter())
                     .flat_map(|one| one.message.landed().iter().cloned())
                     .collect();
-                own.extend(tooled::described(&self.reader.git)?);
+                let code = self.commits(Some(&base), &to.code)?;
+                let mut described = tooled::described(&self.reader.git)?;
+                if !waiting.is_empty() {
+                    for one in &code {
+                        if described.contains(&one.commit)
+                            && (self.paths_of(&one.commit)?.iter())
+                                .any(|path| waiting.contains(path))
+                        {
+                            described.remove(&one.commit);
+                        }
+                    }
+                }
+                own.extend(described);
                 let mut commits = unread_of(logged, &BTreeSet::new(), |commit| {
                     OnLine(LineOf::Design(commit))
                 });
-                commits.extend(unread_of(
-                    self.commits(Some(&base), &to.code)?,
-                    &own,
-                    |commit| OnLine(LineOf::Code(commit)),
-                ));
+                commits.extend(unread_of(code, &own, |commit| OnLine(LineOf::Code(commit))));
                 Ok(Unlanded {
                     commits,
                     old,
