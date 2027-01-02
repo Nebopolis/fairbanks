@@ -186,6 +186,10 @@ class Library:
             deliverable, _, place = target.partition(":")
             node = self.named(self.by_key.get(key))
             if deliverable != root and node:
+                # Several codebases can hold a file of the same path.
+                codebase = self.by_key[deliverable].topic if deliverable in self.by_key else ""
+                if codebase and (self.root / "code" / codebase).is_dir():
+                    place = f"code/{codebase}/{place}"
                 places = found.setdefault(self.name(node), [])
                 if (place, symbol) not in places:
                     places.append((place, symbol))
